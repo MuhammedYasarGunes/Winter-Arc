@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tekrar Kampı</title>
+<meta name="claude:search" content="Aralıklı tekrar (spaced repetition) ile çalışan bir bilgi kartı uygulaması: Git, GitHub, Shell, Bash, Python, Keras ve scikit-learn konularında kartlar, komut yazma ve çoktan seçmeli sorular. Kartlar Leitner kutusu gibi kutular arasında ilerler; bölüm bazlı boşluk haritası, haftalık çalışma planı, seri takibi ve kendi kartını ekleme bölümü var. Yeşil başlık bandı, beyaz kart yüzeyi, sade tipografi.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sakin, odaklı, cesaretlendiren bir çalışma masası; her ekran "şimdi ne yapacağım?"a cevap verir.
+   IDEA: Leitner kart kutusu — kartlar 8 bölmeli bir kutuda ileri geri yürür; doğru bildikçe arka bölmeye geçer.
+   PICTURE: üstte çalışılan kartın kendisi; altında kutunun bölmeleri, sonra bölüm bölüm boşluk haritası.
+   COLOUR and TYPE: beyaz zemin, mürekkep #0b0b10, sinyal yeşili bant, nane sisi; Space Grotesk + Inter + JetBrains Mono.
+   LAYOUT: yeşil bant → kart (sol, geniş) + bu hafta (sağ) → kutu → harita → ısı şeridi → kendi kartların → ayarlar. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e8f1eb);--muted:light-dark(#555c66,#9db2a6);
+--mist:light-dark(#eafaf2,#0d2419);--line:light-dark(#dfe5e1,#1f3a2c);--card:light-dark(#ffffff,#0b1d14);
+--band:light-dark(#00a862,#008a50);--bandink:#0b0b10;--ok:light-dark(#00733f,#3fd08a);--bad:light-dark(#c4352f,#ff7d72);
+--arac:light-dark(#f47230,#e76624);--python:light-dark(#257de0,#338ced);--ml:light-dark(#00b894,#00a888);
+--code:light-dark(#f2f5f3,#10281b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;line-height:1.08;text-wrap:balance;margin:0}
+h2{font-size:clamp(22px,3vw,30px)}h3{font-size:18px;font-weight:500}
+code,kbd,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.92em}
+code{background:var(--code);border-radius:5px;padding:.08em .35em;overflow-wrap:anywhere}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);padding:8px 16px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--python);outline-offset:2px}
+.btn-ana{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.muted{color:var(--muted)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.ust{background:var(--band);color:var(--bandink);padding:18px max(5vw,16px) 22px}
+.ust .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px 28px;align-items:end}
+.ust h1{font-size:clamp(32px,4.6vw,52px)}
+.ust p{margin:6px 0 0;font-size:15px;max-width:52ch}
+claude-header{display:flex;gap:8px;align-items:center;justify-content:flex-end;grid-column:1/-1;min-height:28px}
+.senk{font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.55)}
+.sayilar{display:flex;gap:clamp(14px,2.4vw,34px);flex-wrap:wrap}
+.sayi .num{font-size:clamp(30px,3.6vw,44px)}
+.sayi span{display:block;font-size:13px;font-weight:600}
+@media(max-width:600px){.ust .wrap{grid-template-columns:1fr}.sayilar{gap:18px}}
+</style>
+<header class="ust">
+  <div class="wrap">
+    <claude-header><span class="senk" id="senk">Bu cihazda kayıtlı</span></claude-header>
+    <div>
+      <h1>Tekrar Kampı</h1>
+      <p>DataCamp'te bitirdiğin bölümlerin kartları her gün sıraya girer. Bildikçe seyrekleşir, unuttukça geri gelir.</p>
+    </div>
+    <div class="sayilar" aria-live="polite">
+      <div class="sayi"><div class="num" id="sVade">0</div><span>vadesi gelen</span></div>
+      <div class="sayi"><div class="num" id="sYeni">0</div><span>yeni bugün</span></div>
+      <div class="sayi"><div class="num" id="sSeri">0</div><span>gün seri</span></div>
+      <div class="sayi"><div class="num" id="sOgr">0</div><span id="sOgrEt">öğrenilen kart</span></div>
+    </div>
+  </div>
+</header>
+
+<style>
+.masa{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:clamp(16px,2.4vw,32px);align-items:start}
+@media(max-width:900px){.masa{grid-template-columns:1fr}}
+.kart{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:clamp(18px,2.6vw,30px);box-shadow:0 10px 30px -18px rgba(0,40,20,.35);min-height:330px;display:flex;flex-direction:column;gap:16px}
+.kart-ust{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.etiket{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.nokta{width:10px;height:10px;border-radius:50%;flex:none;background:var(--muted)}
+.tur{border:1.5px solid var(--line);border-radius:999px;padding:2px 10px;font-weight:600}
+.ilerle{height:6px;border-radius:6px;background:var(--mist);overflow:hidden}
+.ilerle i{display:block;height:100%;background:var(--band);width:0;transition:width .3s}
+.soru{font-size:clamp(19px,2.2vw,23px);line-height:1.4;font-weight:500;margin:0}
+.cevap{background:var(--mist);border-radius:12px;padding:14px 16px;line-height:1.55}
+.cevap b{display:block;font-size:12px;letter-spacing:.02em;margin-bottom:4px;color:var(--muted)}
+.siklar{display:grid;gap:10px}
+.siklar button{text-align:left;padding:12px 14px;line-height:1.4;display:flex;gap:10px}
+.siklar button kbd{color:var(--muted)}
+.siklar button.dogru{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--card))}
+.siklar button.yanlis{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,var(--card))}
+.yaz{display:flex;gap:10px;flex-wrap:wrap}
+.yaz input{flex:1 1 260px;min-height:48px;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:16px}
+.sonuc{font-weight:600}.sonuc.ok{color:var(--ok)}.sonuc.no{color:var(--bad)}
+.notlar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:auto}
+.notlar button{display:flex;flex-direction:column;align-items:center;gap:0;padding:8px 6px;font-weight:600}
+.notlar small{font-weight:400;color:var(--muted);font-size:12px}
+.notlar button.oneri{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.bos{display:grid;place-items:center;text-align:center;gap:12px;flex:1}
+.bos .num{font-size:56px}
+.kisayol{font-size:12px;color:var(--muted)}
+@media(max-width:600px){.notlar{grid-template-columns:repeat(2,minmax(0,1fr))}.kart{min-height:0}}
+</style>
+<main class="band"><div class="wrap masa">
+  <section class="kart" id="kart" aria-live="polite"></section>
+
+  <style>
+  .hafta{border:1.5px solid var(--line);border-radius:18px;padding:20px;display:grid;gap:14px;background:var(--bg)}
+  .hafta-ust{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .hafta-ust button{min-width:44px;padding:6px 10px}
+  .mod{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--mist)}
+  .liste{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .liste label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;line-height:1.35;padding:4px 0}
+  .liste input{width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:var(--band)}
+  .liste .min{font-size:11px;font-weight:600;color:var(--muted);margin-left:4px}
+  .hafta h4{margin:0;font-size:13px;color:var(--muted);font-weight:600}
+  .komut{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .komut code{padding:6px 10px}
+  .komut button{min-height:36px;padding:4px 12px;font-size:14px}
+  .bitis{font-size:14px;background:var(--mist);border-radius:10px;padding:10px 12px}
+  </style>
+  <aside class="hafta" id="hafta" aria-label="Bu haftanın planı"></aside>
+</div></main>
+
+<style>
+.bolum-baslik{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.kutu{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;align-items:end}
+.bolme{display:grid;gap:6px;text-align:center}
+.bolme .sutun{height:120px;border-radius:10px 10px 4px 4px;background:var(--mist);display:flex;align-items:flex-end;overflow:hidden}
+.bolme .sutun i{display:block;width:100%;background:var(--band);border-radius:6px 6px 0 0;min-height:2px}
+.bolme .num{font-size:20px}
+.bolme small{font-size:12px;color:var(--muted)}
+@media(max-width:600px){.kutu{grid-template-columns:repeat(4,minmax(0,1fr))}.bolme .sutun{height:70px}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="bolum-baslik"><h2>Kart kutusu</h2><span class="muted" id="kutuNot"></span></div>
+  <div class="kutu" id="kutu"></div>
+</div></section>
+
+<style>
+.harita{display:grid;gap:22px}
+.trk h3{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.kurs{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:10px 16px;padding:12px 0;border-top:1px solid var(--line)}
+.kurs-ad{font-weight:600;line-height:1.3}
+.kurs-ad small{display:block;font-weight:400;color:var(--muted);font-size:13px}
+.parcalar{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.parca{border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;text-align:left;display:grid;gap:6px;min-height:76px;background:var(--card)}
+.parca.kilit{border-style:dashed;background:transparent;color:var(--muted)}
+.parca .bas{font-size:13px;line-height:1.3;font-weight:500}
+.parca .alt{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.olcek{height:6px;border-radius:6px;background:var(--mist);overflow:hidden}
+.olcek i{display:block;height:100%;background:var(--band)}
+.zayif{color:var(--bad);font-weight:600}
+.detay{border:1.5px solid var(--ink);border-radius:14px;padding:14px 16px;display:grid;gap:10px;margin-top:6px;grid-column:1/-1}
+.detay .eylem{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:600px){.kurs{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="bolum-baslik"><h2>Boşluk haritası</h2><span class="muted">Kesik çizgili = DataCamp'te henüz bitmedi. Doluluk = o bölümün kartlarında ne kadar ilerlediğin.</span></div>
+  <div class="harita" id="harita"></div>
+</div></section>
+
+<style>
+.isi{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,14px);gap:3px;width:max-content}
+.isi i{width:14px;height:14px;border-radius:3px;background:var(--mist)}
+.isi i[data-s="1"]{background:color-mix(in srgb,var(--band) 35%,var(--mist))}
+.isi i[data-s="2"]{background:color-mix(in srgb,var(--band) 65%,var(--mist))}
+.isi i[data-s="3"]{background:var(--band)}
+.lej{width:12px;height:12px;border-radius:3px;display:inline-block;background:var(--mist)}.lej[data-s="1"]{background:color-mix(in srgb,var(--band) 35%,var(--mist))}.lej[data-s="2"]{background:color-mix(in srgb,var(--band) 65%,var(--mist))}.lej[data-s="3"]{background:var(--band)}
+.isi-alt{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--muted)}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="bolum-baslik"><h2>Son 12 hafta</h2><span class="muted" id="isiNot"></span></div>
+  <div class="scroll"><div class="isi" id="isi" role="img" aria-label="Son 12 haftanın günlük tekrar sayıları"></div></div>
+  <div class="isi-alt"><span>Her kare bir gün, her sütun bir hafta (Pazartesi üstte).</span><span style="display:inline-flex;gap:4px;align-items:center">az <i class="lej" data-s="0"></i><i class="lej" data-s="1"></i><i class="lej" data-s="2"></i><i class="lej" data-s="3"></i> çok</span></div>
+</div></section>
+
+<style>
+.ekle{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.ekle label{display:grid;gap:4px;font-size:14px;font-weight:600}
+.ekle textarea,.ekle select,.ayar input,.ayar textarea{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);font-size:16px}
+.ekle textarea{min-height:88px;resize:vertical}
+.ekle .tam{grid-column:1/-1}
+.benim{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:8px}
+.benim li{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.benim li small{color:var(--muted)}
+@media(max-width:600px){.ekle{grid-template-columns:1fr}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="bolum-baslik"><h2>Kendi kartların</h2><span class="muted">En iyi kart, takıldığın yerden yazdığın karttır.</span></div>
+  <form class="ekle" id="ekleForm">
+    <label class="tam">Bölüm<select id="ekleBolum"></select></label>
+    <label>Soru<textarea id="ekleSoru" required placeholder="Örn: git stash ne işe yarar?"></textarea></label>
+    <label>Cevap<textarea id="ekleCevap" required placeholder="Kendi cümlelerinle; kod için `ters tırnak`"></textarea></label>
+    <div class="tam"><button class="btn-ana" type="submit">Kartı ekle</button></div>
+  </form>
+  <ul class="benim" id="benim"></ul>
+</div></section>
+
+<style>
+details.ayar{border:1.5px solid var(--line);border-radius:14px;padding:4px 18px}
+details.ayar summary{cursor:pointer;font-weight:600;padding:12px 0;min-height:44px}
+.ayar .izgara{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;padding-bottom:14px}
+.ayar label{display:grid;gap:4px;font-size:14px;font-weight:600}
+.ayar textarea{width:100%;min-height:110px;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px}
+.ayar .satir{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.uyari{border:1.5px solid var(--bad);border-radius:12px;padding:10px 12px;display:none;gap:8px}
+footer{font-size:13px;color:var(--muted)}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <details class="ayar" id="ayar">
+    <summary>Ayarlar ve yedek</summary>
+    <div class="izgara">
+      <label>Günlük yeni kart<input id="ayYeni" type="number" min="0" max="60" inputmode="numeric"></label>
+      <label>Oturumdaki en fazla kart<input id="ayOturum" type="number" min="5" max="150" inputmode="numeric"></label>
+    </div>
+    <p class="muted" style="margin-top:0">Yedek: ilerlemeni JSON olarak al, başka cihazda "İçe aktar" ile birleştir. Bulut bağlantısı yoksa (çevrimdışı dosya) ilerleme sadece bu tarayıcıda durur; ara ara yedek al.</p>
+    <div class="satir">
+      <button type="button" id="disaAl">Yedeği hazırla</button>
+      <button type="button" id="indir" hidden>Dosya olarak indir</button>
+      <button type="button" id="kopyala" hidden>Kopyala</button>
+      <label class="satir" style="font-weight:600">Dosyadan yükle <input type="file" id="dosyaYukle" accept=".json,application/json"></label>
+    </div>
+    <label style="margin:12px 0">Yedek metni (yapıştırıp içe aktarabilirsin)<textarea id="yedekMetin" spellcheck="false"></textarea></label>
+    <div class="satir" style="padding-bottom:14px">
+      <button type="button" id="iceAl">İçe aktar (birleştir)</button>
+      <button type="button" id="sifirla">Her şeyi sıfırla…</button>
+      <span id="ayarMesaj" class="muted" aria-live="polite"></span>
+    </div>
+    <div class="uyari" id="sifirOnay"><strong>Tüm ilerleme silinsin mi?</strong><span class="muted">Kart geçmişi, seri ve kendi kartların gider. Önce yedek al.</span><div class="satir"><button type="button" id="sifirEvet">Evet, sıfırla</button><button type="button" id="sifirHayir">Vazgeç</button></div></div>
+  </details>
+  <footer style="margin-top:18px"><p id="altNot"></p><p class="kisayol">Kısayollar: Boşluk/Enter cevabı göster · 1–4 puanla (seçmelide önce şık) · Yazma kartında Enter kontrol eder.</p></footer>
+</div></section>
+
+<script type="application/json" id="veri">{"plan":{"durum_tarihi":"9 Aralık 2026","trackler":{"arac":{"ad":"Git · GitHub · Shell · Bash"},"python":{"ad":"Python"},"ml":{"ad":"Keras · scikit-learn"}},"kurslar":[{"id":"git1","ad":"Git'e Giriş","track":"arac","saat":2,"bolumler":[["git1-1","Git'e Giriş","bitti",60],["git1-2","Sürüm geçmişi","bitti",60]]},{"id":"git2","ad":"Orta Düzey Git","track":"arac","saat":2,"bolumler":[["git2-1","Dallarla çalışmak","bitti",60],["git2-2","Git ile işbirliği","bitti",60]]},{"id":"gh1","ad":"GitHub Kavramlarına Giriş","track":"arac","saat":2,"bolumler":[["gh1-1","GitHub'a Giriş","bitti",40],["gh1-2","Repo'larla Çalışmak","bitti",40],["gh1-3","GitHub ile İş Birliği","bitti",40]]},{"id":"gh2","ad":"Orta Düzey GitHub Kavramları","track":"arac","saat":3,"bolumler":[["gh2-1","GitHub Projects ile Çalışmayı Yönetme","yok",60],["gh2-2","GitHub Yönetimi ve Kimlik Doğrulama","yok",60],["gh2-3","InnerSource Programı ve Güvenli Geliştirme Yönetimi","yok",60]]},{"id":"sh1","ad":"Shell'e Giriş","track":"arac","saat":4,"bolumler":[["sh1-1","Dosyalar ve dizinlerle çalışma","bitti",47],["sh1-2","Verilerle çalışma","yok",47],["sh1-3","Araçları birleştirme","yok",47],["sh1-4","Toplu işleme","yok",47],["sh1-5","Yeni araçlar oluşturma","yok",47]]},{"id":"bash1","ad":"Bash Script Yazmaya Giriş","track":"arac","saat":4,"bolumler":[["bash1-1","Komut Satırından Bash Script'e","yok",60],["bash1-2","Bash Script'te Değişkenler","yok",60],["bash1-3","Bash Script'te Kontrol İfadeleri","yok",60],["bash1-4","Fonksiyonlar ve Otomasyon","yok",60]]},{"id":"py1","ad":"Python'a Giriş","track":"python","saat":4,"bolumler":[["py1-1","Python'ın Temelleri","bitti",60],["py1-2","Python Listeleri","bitti",60],["py1-3","Fonksiyonlar ve Paketler","bitti",60],["py1-4","NumPy","bitti",60]]},{"id":"py2","ad":"Orta Seviye Python","track":"python","saat":4,"bolumler":[["py2-1","Matplotlib","bitti",48],["py2-2a","Sözlükler (Sözlükler ve Pandas · 1. yarı)","bitti",20],["py2-2b","Pandas (Sözlükler ve Pandas · 2. yarı)","yok",28],["py2-3","Mantık, Kontrol Akışı ve Filtreleme","yok",48],["py2-4","Döngüler","yok",48],["py2-5","Örnek Olay: Hacker İstatistikleri","yok",48]]},{"id":"fn1","ad":"Python'da Fonksiyonlara Giriş","track":"python","saat":3,"bolumler":[["fn1-1","Kendi fonksiyonlarını yazma","yok",60],["fn1-2","Varsayılan argümanlar, değişken uzunluklu argümanlar ve kapsam","yok",60],["fn1-3","Lambda fonksiyonları ve hata yönetimi","yok",60]]},{"id":"tb1","ad":"Python Araç Kutusu","track":"python","saat":4,"bolumler":[["tb1-1","PythonLand'de yineleyicileri kullanma","yok",80],["tb1-2","Liste üreteçleri ve üreteçler","yok",80],["tb1-3","Hepsini bir araya getirelim!","yok",80]]},{"id":"tst1","ad":"Python'da Teste Giriş","track":"python","saat":4,"bolumler":[["tst1-1","pytest ile Test Yazma","yok",60],["tst1-2","Pytest Fixture'ları","yok",60],["tst1-3","Temel Test Türleri","yok",60],["tst1-4","unittest ile test yazma","yok",60]]},{"id":"ker1","ad":"Keras ile Deep Learning'e Giriş","track":"ml","saat":4,"bolumler":[["ker1-1","Keras'a Giriş","bitti",60],["ker1-2a","Daha Derine İnmek · sınıflandırma türleri","bitti",45],["ker1-2b","Daha Derine İnmek · callback'ler","yok",15],["ker1-3","Model Performansını İyileştirme","yok",60],["ker1-4","İleri Düzey Model Mimarileri","yok",60]]},{"id":"skl1","ad":"scikit-learn ile Supervised Learning","track":"ml","saat":4,"bolumler":[["skl1-1","Sınıflandırma","yok",60],["skl1-2","Regresyon","yok",60],["skl1-3","Modelini İnce Ayarlama","yok",60],["skl1-4","Önişleme ve Boru Hatları","yok",60]]}],"haftalar":[{"no":0,"bas":"2026-12-10","son":"2026-12-13","baslik":"Kampı kur","mod":"normal","dc":[["gh2-1",true]],"mini":"M0","tekrar":"Tekrar Kampı'nı aç: günde 15 dk, ilk günler Git ve Python'a Giriş kartları gelir.","yan":["GitHub Education paket sayfasında 'GitHub Foundations Certification' teklifine bak; voucher veriliyorsa talep et."],"bitis":[],"not":"4 günlük kısa hafta: amaç ritmi başlatmak."},{"no":1,"bas":"2026-12-14","son":"2026-12-20","baslik":"GitHub Temelleri finali","mod":"hafif","dc":[["gh2-2",true],["gh2-3",true]],"mini":"M1","tekrar":"Günde 10–15 dk; 17 Aralık'a kadar sadece vadesi gelen kartlar.","yan":["Track bitince DataCamp'ten Statement of Accomplishment PDF'ini indir."],"bitis":["GitHub Temelleri track'i","Orta Düzey GitHub Kavramları"],"not":"17 Aralık Tasarım dersi rapor teslimi: DataCamp'i 18–20 Aralık'a sıkıştırabilirsin."},{"no":2,"bas":"2026-12-21","son":"2026-12-27","baslik":"Shell haftası","mod":"normal","dc":[["sh1-2",true],["sh1-3",true],["sh1-4",false],["sh1-5",false]],"mini":"M2","tekrar":"Günde 15 dk; Shell bölümleri bittikçe kartları açılır.","yan":[],"bitis":["Shell'e Giriş"],"not":"Finallerden önceki son boş hafta: Shell'i burada bitir."},{"no":3,"bas":"2026-12-28","son":"2027-01-03","baslik":"Final hazırlığı · mini mod","mod":"mini","dc":[["py2-2b",true]],"mini":"M3","tekrar":"Günde 10 dk, yeni kart sınırını 5'e indir. Zincir kopmasın yeter.","yan":["İstersen DataCamp mobil uygulamasında günlük 5 dk pratik."],"bitis":[],"not":"Finaller önce gelir; bu hafta toplam ~2 saat."},{"no":4,"bas":"2027-01-04","son":"2027-01-10","baslik":"Finaller · mini mod","mod":"mini","dc":[["py2-3",true]],"mini":"M4","tekrar":"Günde 10 dk.","yan":[],"bitis":[],"not":"Sınav günlerinde sadece tekrar."},{"no":5,"bas":"2027-01-11","son":"2027-01-17","baslik":"Finaller · mini mod","mod":"mini","dc":[["py2-4",true]],"mini":"M5","tekrar":"Günde 10 dk.","yan":[],"bitis":[],"not":"17 Ocak: son final. Tatil planına hazırlan."},{"no":6,"bas":"2027-01-18","son":"2027-01-24","baslik":"Tatil · Python'ı bitir","mod":"yogun","dc":[["py2-5",true],["fn1-1",true],["fn1-2",false],["fn1-3",false]],"mini":"M6","tekrar":"Günde 20 dk, yeni kart sınırı 20.","yan":["GH-900 sınav tarihini seç (tatil içinde bir gün)."],"bitis":["Orta Seviye Python","Python'da Fonksiyonlara Giriş"],"not":"Yoğun mod: günde ~1,5 saat."},{"no":7,"bas":"2027-01-25","son":"2027-01-31","baslik":"Tatil · Keras'ı bitir","mod":"yogun","dc":[["ker1-2b",true],["ker1-3",true],["ker1-4",false]],"mini":"M7","tekrar":"Günde 20 dk.","yan":[],"bitis":["Keras ile Deep Learning'e Giriş"],"not":"Model eğitimini Colab ya da Kaggle'da yapabilirsin (ücretsiz GPU)."},{"no":8,"bas":"2027-02-01","son":"2027-02-07","baslik":"Tatil · Keras'ın eksik temeli: scikit-learn","mod":"yogun","dc":[["skl1-1",true],["skl1-2",true],["skl1-3",false],["skl1-4",false]],"mini":"M8","tekrar":"Günde 20 dk.","yan":["GH-900 sınavı (seçtiğin gün)."],"bitis":["scikit-learn ile Supervised Learning"],"not":"Keras kursunun resmi ön koşulu buydu: aradaki en büyük boşluk burada kapanıyor."},{"no":9,"bas":"2027-02-08","son":"2027-02-14","baslik":"Python Araç Kutusu","mod":"normal","dc":[["tb1-1",true],["tb1-2",true],["tb1-3",false]],"mini":"M9","tekrar":"Günde 15 dk.","yan":[],"bitis":["Python Araç Kutusu"],"not":"İteratörler, list comprehension, generator."},{"no":10,"bas":"2027-02-15","son":"2027-02-21","baslik":"Test yazma (pytest)","mod":"normal","dc":[["tst1-1",true],["tst1-2",true],["tst1-3",false],["tst1-4",false]],"mini":"M10","tekrar":"Günde 15 dk.","yan":[],"bitis":["Python'da Teste Giriş"],"not":"CV'deki pytest'in altını dolduran hafta."},{"no":11,"bas":"2027-02-22","son":"2027-02-28","baslik":"Bash otomasyonu + kapanış","mod":"kapanis","dc":[["bash1-1",true],["bash1-2",true],["bash1-3",false],["bash1-4",false]],"mini":"M11","tekrar":"Günde 15 dk + hafta sonu büyük tekrar (tüm zayıf kartlar).","yan":["Tüm Statement of Accomplishment PDF'lerini indir, LinkedIn'e ekle.","DataCamp'teki kurs notlarını dışa aktar.","Abonelik bitiş tarihini kontrol et; kalan günler varsa bonus kurs seç."],"bitis":["Bash Script Yazmaya Giriş"],"not":"DataCamp'in son tam haftası."}],"mini":[{"id":"M0","baslik":"Kamp reposu","ozet":"Kiti kendi GitHub repon yap: en az 3 commit, bir dalı main'e birleştir, GitHub'a gönder."},{"id":"M1","baslik":"Profesyonel repo","ozet":"Issue aç, dalda çöz, PR ile birleştir; README, güvenlik politikası, CODEOWNERS ve Dependabot ekle."},{"id":"M2","baslik":"Shell dedektifi","ozet":"analiz.sh herhangi bir satış CSV'sini 5 soruyla özetler; toplu.sh aylık dosyaları döngüyle sayar."},{"id":"M3","baslik":"pandas ısınma","ozet":"6 küçük fonksiyon: DataFrame kur, CSV oku, sütun ve satır seç."},{"id":"M4","baslik":"Filtrele","ozet":"Aralık filtresi, şehir filtresi, çok satanlar ve tutar etiketi."},{"id":"M5","baslik":"Döngü atölyesi","ozet":"Sözlük ve listeler üzerinde döngüler, DataFrame'e apply ile sütun ekleme."},{"id":"M6","baslik":"Kule tırmanışı + fonksiyon atölyesi","ozet":"Zar simülasyonu ile olasılık hesapla; parametreleri ve hataları doğru yöneten fonksiyonlar yaz."},{"id":"M7","baslik":"İlk Keras modelim","ozet":"Rakam veri setinde %93+ test doğruluğu; erken durdurma ve en iyi modeli kaydetme."},{"id":"M8","baslik":"Satış tahmini pipeline","ozet":"Kampanya verisinde 'adet' tahmini: eksik veriyi pipeline içinde çöz, ortalama tahmin edicisini açık farkla geç."},{"id":"M9","baslik":"Büyük dosya okuyucu","ozet":"Dosyayı parça parça oku, generator ile satır üret, comprehension'larla dönüştür."},{"id":"M10","baslik":"Test avcısı","ozet":"hesap.py için testler yaz; kontrol, kodun 6 bozuk sürümünü (mutant) testlerinle yakalamaya çalışır."},{"id":"M11","baslik":"Otomasyon scripti","ozet":"yedekle.sh: argüman kontrolü, uzantıya göre kopyalama, özet; cron ile hafta içi 09:30'da çalıştır."},{"id":"M12","baslik":"Kapanış projesi","ozet":"Aylık CSV'leri shell ile birleştir, Python ile özetle, pytest ile test et, README'ye yaz."}]},"kartlar":[{"id":"git1-1.01","c":"git1-1","t":"k","q":"Sürüm kontrolü (version control) neyi çözer?","a":"Dosyaların zaman içindeki tüm hallerini saklar: kim, neyi, ne zaman değiştirdi görülür; eski sürüme dönülebilir; aynı projede çakışmadan birlikte çalışılır."},{"id":"git1-1.02","c":"git1-1","t":"y","q":"Bulunduğun klasörü yeni bir Git deposuna (repo) çevir.","a":"git init","alt":["git init ."],"rx":[]},{"id":"git1-1.03","c":"git1-1","t":"s","q":"`git init` Git'in bilgilerini nereye yazar?","a":"Klasördeki gizli `.git` dizinine","o":["GitHub'daki uzak depoya","Ev dizinindeki `.gitconfig` dosyasına","Her dosyanın içine gizli bir başlık olarak"]},{"id":"git1-1.04","c":"git1-1","t":"k","q":"Bir değişikliğin Git'teki üç durağı nedir?","a":"Çalışma dizini (dosyayı değiştirdin) → staging area (`git add` ile seçtin) → commit (`git commit` ile kaydettin). Staging, bir sonraki commit'in sepetidir."},{"id":"git1-1.05","c":"git1-1","t":"y","q":"`rapor.md` dosyasını staging area'ya ekle.","a":"git add rapor.md","alt":[],"rx":[]},{"id":"git1-1.06","c":"git1-1","t":"y","q":"Stage'deki değişiklikleri \"Özet eklendi\" mesajıyla commit'le.","a":"git commit -m \"Özet eklendi\"","alt":[],"rx":[{"p":"^git commit -m (\".+\"|'.+')$","f":""}],"n":"Mesajın içeriği sana kalmış; önemli olan -m"},{"id":"git1-1.07","c":"git1-1","t":"y","q":"Hangi dosyaların değiştiğini, hangilerinin stage'de olduğunu gör.","a":"git status","alt":[],"rx":[]},{"id":"git1-1.08","c":"git1-1","t":"s","q":"`git status`'ta bir dosya \"Changes to be committed\" altında. Bu ne demek?","a":"Stage'de; bir sonraki commit'e girecek","o":["Hiç takip edilmiyor (untracked)","Değişti ama henüz stage'lenmedi","Zaten commit'lendi ve değişmedi"]},{"id":"git1-1.09","c":"git1-1","t":"k","q":"İyi bir commit mesajı nasıl yazılır?","a":"Kısa, ne yaptığını söyleyen bir cümle: \"README'ye kurulum adımlarını ekle\". \"düzeltme\", \"asdf\" gibi mesajlar üç ay sonra hiçbir şey anlatmaz."},{"id":"git1-1.10","c":"git1-1","t":"y","q":"Bulunduğun klasördeki tüm değişiklikleri (yeni dosyalar dahil) stage'e al.","a":"git add .","alt":["git add -A","git add --all"],"rx":[]},{"id":"git1-2.01","c":"git1-2","t":"y","q":"Commit geçmişini göster.","a":"git log","alt":[],"rx":[]},{"id":"git1-2.02","c":"git1-2","t":"y","q":"Sadece son 3 commit'i göster.","a":"git log -3","alt":["git log -n 3","git log -n3","git log --max-count=3"],"rx":[]},{"id":"git1-2.03","c":"git1-2","t":"k","q":"Git verileri hangi üç nesneyle saklar?","a":"Blob: dosyanın içeriği · Tree: klasör yapısı (hangi isim hangi blob ya da tree) · Commit: bir tree'nin anlık görüntüsü + yazar + tarih + mesaj + önceki commit. Her nesnenin bir hash'i (SHA) vardır."},{"id":"git1-2.04","c":"git1-2","t":"s","q":"`HEAD~1` neyi gösterir?","a":"Son commit'ten bir önceki commit'i","o":["Son commit'i","İlk commit'i","Stage'deki dosyaları"]},{"id":"git1-2.05","c":"git1-2","t":"y","q":"Son commit ile ondan önceki commit arasındaki farkı göster.","a":"git diff HEAD~1 HEAD","alt":["git show HEAD","git diff HEAD~1..HEAD"],"rx":[]},{"id":"git1-2.06","c":"git1-2","t":"y","q":"Stage'lenmiş (ama commit'lenmemiş) değişiklikleri son commit'le karşılaştır.","a":"git diff --staged","alt":["git diff --cached"],"rx":[]},{"id":"git1-2.07","c":"git1-2","t":"y","q":"`rapor.md`'nin her satırını en son kimin, hangi commit'te değiştirdiğini göster.","a":"git annotate rapor.md","alt":["git blame rapor.md"],"rx":[]},{"id":"git1-2.08","c":"git1-2","t":"y","q":"`rapor.md`'deki stage'lenmemiş değişiklikleri at (dosya son commit'teki haline dönsün).","a":"git restore rapor.md","alt":["git checkout -- rapor.md"],"rx":[]},{"id":"git1-2.09","c":"git1-2","t":"y","q":"Yanlışlıkla stage'lediğin `rapor.md`'yi stage'den çıkar (değişiklik dosyada kalsın).","a":"git restore --staged rapor.md","alt":["git reset HEAD rapor.md","git reset rapor.md"],"rx":[]},{"id":"git1-2.10","c":"git1-2","t":"s","q":"Paylaşılmış bir dalda son commit'i geri almanın güvenli yolu hangisi?","a":"`git revert HEAD`: değişikliği tersine çeviren yeni bir commit oluşturur","o":["`git reset --hard HEAD~1`: geçmişi siler","`git rm HEAD`: commit'i dosya gibi siler","`git log --undo`"],"n":"revert geçmişi bozmaz; reset paylaşılan geçmişi yeniden yazar."},{"id":"git1-2.11","c":"git1-2","t":"y","q":"Son 2 haftadaki commit'leri listele.","a":"git log --since=\"2 weeks ago\"","alt":[],"rx":[{"p":"^git log --(since|after)=[\"']?2 weeks ago[\"']?$","f":""}]},{"id":"git2-1.01","c":"git2-1","t":"k","q":"Dal (branch) ne işe yarar?","a":"main'i bozmadan ayrı bir hatta çalışmayı sağlar: yeni özellik ya da hata düzeltmesi dalda geliştirilir, hazır olunca birleştirilir. Canlı sürüm bu sırada çalışmaya devam eder."},{"id":"git2-1.02","c":"git2-1","t":"y","q":"Tüm yerel dalları listele.","a":"git branch","alt":[],"rx":[]},{"id":"git2-1.03","c":"git2-1","t":"y","q":"`ozellik-giris` adında yeni bir dal oluştur ve hemen ona geç.","a":"git switch -c ozellik-giris","alt":["git checkout -b ozellik-giris"],"rx":[]},{"id":"git2-1.04","c":"git2-1","t":"y","q":"`main` dalına geç.","a":"git switch main","alt":["git checkout main"],"rx":[]},{"id":"git2-1.05","c":"git2-1","t":"y","q":"`main` ile `ozellik-giris` dalları arasındaki farkı göster.","a":"git diff main ozellik-giris","alt":["git diff main..ozellik-giris"],"rx":[]},{"id":"git2-1.06","c":"git2-1","t":"y","q":"`ozellik-giris` dalının adını `ozellik-login` yap.","a":"git branch -m ozellik-giris ozellik-login","alt":[],"rx":[]},{"id":"git2-1.07","c":"git2-1","t":"y","q":"Birleştirilmiş `ozellik-login` dalını sil.","a":"git branch -d ozellik-login","alt":[],"rx":[]},{"id":"git2-1.08","c":"git2-1","t":"s","q":"`git branch -D dal` ile `-d` farkı nedir?","a":"`-D` birleştirilmemiş dalı da zorla siler","o":["`-D` uzak depodaki dalı siler","`-D` dalı yeniden adlandırır","Fark yok"]},{"id":"git2-1.09","c":"git2-1","t":"y","q":"`ozellik-login` dalını şu an bulunduğun dala (main) birleştir.","a":"git merge ozellik-login","alt":[],"rx":[]},{"id":"git2-1.10","c":"git2-1","t":"k","q":"Fast-forward merge ne zaman olur?","a":"Hedef dal (main), kaynak dal ayrıldığından beri hiç ilerlemediyse: Git sadece main'in işaretçisini ileri taşır, merge commit oluşmaz. `--no-ff` ile yine de merge commit oluşturulur."},{"id":"git2-2.01","c":"git2-2","t":"k","q":"Merge conflict (birleştirme çatışması) neden çıkar?","a":"İki dal aynı dosyanın aynı satırlarını farklı değiştirdiğinde Git hangisinin kalacağına karar veremez; karar senindir."},{"id":"git2-2.02","c":"git2-2","t":"s","q":"Çatışmalı dosyada `\u003c\u003c\u003c\u003c\u003c\u003c\u003c HEAD` ile `=======` arasında ne vardır?","a":"Bulunduğun dalın (HEAD) sürümü","o":["Birleştirilen dalın sürümü","İki sürümün ortak atası","Git'in önerdiği çözüm"]},{"id":"git2-2.03","c":"git2-2","t":"k","q":"Çatışma nasıl çözülür?","a":"1) Dosyayı aç, işaretçiler (`\u003c\u003c\u003c\u003c\u003c\u003c\u003c`, `=======`, `>>>>>>>`) arasından doğru içeriği bırak, işaretçileri sil. 2) `git add dosya` 3) `git commit` ile merge'i tamamla."},{"id":"git2-2.04","c":"git2-2","t":"k","q":"Çatışmaları azaltmanın yolları?","a":"Küçük ve sık commit · dalları kısa ömürlü tut · main'deki değişiklikleri sık sık kendi dalına al · aynı satırlarla iki kişinin uğraşmayacağı şekilde işi böl."},{"id":"git2-2.05","c":"git2-2","t":"y","q":"`https://github.com/ali/proje.git` deposunu bilgisayarına kopyala.","a":"git clone https://github.com/ali/proje.git","alt":[],"rx":[]},{"id":"git2-2.06","c":"git2-2","t":"y","q":"Uzak depoları adresleriyle listele.","a":"git remote -v","alt":[],"rx":[]},{"id":"git2-2.07","c":"git2-2","t":"y","q":"`https://github.com/ali/proje.git` adresini `origin` adıyla uzak depo olarak ekle.","a":"git remote add origin https://github.com/ali/proje.git","alt":[],"rx":[]},{"id":"git2-2.08","c":"git2-2","t":"s","q":"`git fetch` ile `git pull` farkı nedir?","a":"fetch sadece indirir; pull indirir ve yerel dalınla birleştirir (fetch + merge)","o":["fetch yükler, pull indirir","İkisi aynıdır","pull sadece dalları listeler"]},{"id":"git2-2.09","c":"git2-2","t":"y","q":"Yerel `main` dalını `origin`'e gönder.","a":"git push origin main","alt":[],"rx":[]},{"id":"git2-2.10","c":"git2-2","t":"k","q":"`git push` \"rejected (fetch first)\" hatası verdi. Ne yaparsın?","a":"Uzakta senin yerelde olmayan commit'ler var. Önce `git pull origin main` ile al (çatışma çıkarsa çöz), sonra tekrar `git push`."},{"id":"gh1-1.01","c":"gh1-1","t":"s","q":"Git ile GitHub arasındaki fark nedir?","a":"Git bilgisayarındaki sürüm kontrol aracı; GitHub, Git depolarını bulutta barındırıp iş birliği özellikleri ekleyen platform","o":["İkisi aynı şeyin farklı adları","GitHub sürüm kontrolü, Git barındırma hizmeti","Git sadece GitHub hesabıyla çalışır"]},{"id":"gh1-1.02","c":"gh1-1","t":"k","q":"GitHub, Git'e hangi iş birliği özelliklerini ekler?","a":"Pull request ve kod inceleme · issue'lar · Projects panoları · Actions ile otomasyon · erişim ve izin yönetimi · web arayüzünde düzenleme."},{"id":"gh1-1.03","c":"gh1-1","t":"k","q":"README.md neden önemli?","a":"Reponun vitrinidir: proje ne yapar, nasıl kurulur, nasıl kullanılır. GitHub repo ana sayfasında otomatik gösterir."},{"id":"gh1-1.04","c":"gh1-1","t":"s","q":"README dosyası hangi biçimde yazılır?","a":"Markdown (.md)","o":["HTML","JSON","Biçimlendirmesiz düz metin"]},{"id":"gh1-1.05","c":"gh1-1","t":"y","q":"Markdown'da 2. seviye \"Kurulum\" başlığı nasıl yazılır?","a":"## Kurulum","alt":[],"rx":[]},{"id":"gh1-1.06","c":"gh1-1","t":"k","q":"Public ve private repo farkı?","a":"Public: herkes görür (kimin yazabileceğini yine sen belirlersin). Private: sadece sen ve eklediğin kişiler görür."},{"id":"gh1-2.01","c":"gh1-2","t":"k","q":"GitHub arayüzünde bir dosyayı düzenlediğinde ne olur?","a":"Değişiklik bir commit olarak kaydedilir: commit mesajı yazarsın, ister doğrudan dala commit'lersin ister yeni dal açıp PR başlatırsın."},{"id":"gh1-2.02","c":"gh1-2","t":"k","q":"Bir repoya collaborator (iş birlikçi) nasıl eklenir?","a":"Repo → Settings → Collaborators → Add people. Davet kabul edilince kişi push yapabilir."},{"id":"gh1-2.03","c":"gh1-2","t":"s","q":"Personal Access Token (PAT) ne için kullanılır?","a":"HTTPS ya da API ile Git/GitHub işlemlerinde şifre yerine kimlik doğrulamak","o":["Repoyu herkese açık yapmak","Commit'leri imzalamak için zorunlu","Dalları korumak"]},{"id":"gh1-2.04","c":"gh1-2","t":"k","q":"PAT oluştururken nelere dikkat edilir?","a":"En az yetki (scope) · son kullanma tarihi · mümkünse fine-grained token ve sadece gereken repolar · token'ı koda ya da repoya asla koyma."},{"id":"gh1-2.05","c":"gh1-2","t":"s","q":"GitHub'da başka bir dala geçince ne değişir?","a":"Görüntülenen dosyalar o dalın son commit'indeki halleri olur","o":["Dosyalar kalıcı olarak silinir","main dalının içeriği değişir","Repo private olur"]},{"id":"gh1-2.06","c":"gh1-2","t":"k","q":"GitHub'da silinen bir dosya geri getirilebilir mi?","a":"Evet: silme de bir commit'tir; geçmişte dosyanın eski hali durur."},{"id":"gh1-2.07","c":"gh1-2","t":"k","q":"`.gitignore` ne işe yarar?","a":"Git'in takip etmemesi gereken dosyaları listeler: `__pycache__/`, `.venv/`, `.DS_Store`, gizli anahtar içeren `.env` gibi."},{"id":"gh1-3.01","c":"gh1-3","t":"s","q":"Fork ile clone farkı nedir?","a":"Fork repoyu kendi GitHub hesabına kopyalar; clone bir repoyu bilgisayarına indirir","o":["Fork bilgisayara indirir, clone GitHub'da kopyalar","İkisi aynıdır","Fork sadece private repolarda çalışır"]},{"id":"gh1-3.02","c":"gh1-3","t":"k","q":"Issue ne için kullanılır?","a":"Hata, görev ya da fikir kaydı: başlık + açıklama, etiket (label), atanan kişi (assignee), kilometre taşı. Kod değişikliğiyle bağlanabilir."},{"id":"gh1-3.03","c":"gh1-3","t":"y","q":"Bir yorumda kullanıcı `ayse`'yi etiketleyip bildirim göndermek için ne yazarsın?","a":"@ayse","alt":[],"rx":[]},{"id":"gh1-3.04","c":"gh1-3","t":"k","q":"Pull request (PR) nedir?","a":"Bir daldaki değişikliklerin başka bir dala (genelde main) alınması isteği: fark gösterilir, yorum ve inceleme yapılır, sonra birleştirilir."},{"id":"gh1-3.05","c":"gh1-3","t":"s","q":"PR incelemesinde hangi üç seçenek vardır?","a":"Comment · Approve · Request changes","o":["Merge · Close · Delete","Accept · Reject · Ignore","Fork · Clone · Pull"]},{"id":"gh1-3.06","c":"gh1-3","t":"y","q":"PR ya da commit açıklamasına ne yazarsan birleşince 12 numaralı issue kendiliğinden kapanır?","a":"Closes #12","alt":[],"rx":[{"p":"^(close[sd]?|fix(e[sd])?|resolve[sd]?) #12$","f":"i"}]},{"id":"gh1-3.07","c":"gh1-3","t":"k","q":"Draft (taslak) PR ne işe yarar?","a":"\"Henüz bitmedi ama bakabilirsiniz\" demektir: birleştirmeye hazır değildir, erken geri bildirim için açılır."},{"id":"gh1-3.08","c":"gh1-3","t":"k","q":"Template repository ne işe yarar?","a":"Aynı klasör yapısıyla yeni projeler başlatmak için: \"Use this template\" ile geçmişi taşımadan temiz bir kopya oluşturulur."},{"id":"gh2-1.01","c":"gh2-1","t":"k","q":"GitHub Projects nedir?","a":"Issue ve PR'ları tablo, pano (board) ya da yol haritası (roadmap) görünümünde planlayıp takip ettiğin esnek proje panosu."},{"id":"gh2-1.02","c":"gh2-1","t":"s","q":"Projects'te tarihlere göre zaman çizelgesi planlaması hangi görünümle yapılır?","a":"Roadmap","o":["Table","Board","Insights"]},{"id":"gh2-1.03","c":"gh2-1","t":"k","q":"Projects'te özel alan (custom field) örnekleri?","a":"Öncelik (single select), tahmini süre (number), başlangıç tarihi (date), sprint (iteration), metin notu."},{"id":"gh2-1.04","c":"gh2-1","t":"k","q":"Projects'teki yerleşik otomasyonlara örnek?","a":"Issue kapanınca durumu \"Done\" yap · PR birleşince \"Done\" · yeni öğeyi \"Todo\" yap · repodaki yeni issue'ları otomatik ekle."},{"id":"gh2-1.05","c":"gh2-1","t":"s","q":"Yerleşik otomasyonun yetmediği özel kurallar için ne kullanılır?","a":"GitHub Actions (ve Projects API)","o":["CODEOWNERS","Dependabot","Wiki"]},{"id":"gh2-1.06","c":"gh2-1","t":"k","q":"Projects Insights ne gösterir?","a":"Öğelerden üretilen grafikler: anlık dağılım (current charts), zaman içindeki değişim (historical charts)."},{"id":"gh2-1.07","c":"gh2-1","t":"k","q":"Projects'te erişim rolleri?","a":"Read (görür) · Write (düzenler) · Admin (ayarlar ve erişim dahil her şey). Proje izni, repo izninden ayrı yönetilir."},{"id":"gh2-2.01","c":"gh2-2","t":"k","q":"Organization (kuruluş) ne sağlar?","a":"Birden çok repoyu ve kişiyi tek çatı altında yönetmek: takımlar (teams), ortak izinler, faturalama, güvenlik politikaları."},{"id":"gh2-2.02","c":"gh2-2","t":"s","q":"Repo rollerinin en azdan en çoğa sırası hangisi?","a":"Read → Triage → Write → Maintain → Admin","o":["Write → Read → Admin → Triage → Maintain","Triage → Read → Maintain → Write → Admin","Read → Write → Triage → Admin → Maintain"]},{"id":"gh2-2.03","c":"gh2-2","t":"k","q":"Triage rolü ne yapabilir?","a":"Koda push edemez ama issue ve PR'ları yönetir: etiketler, atar, kapatır, yeniden açar."},{"id":"gh2-2.04","c":"gh2-2","t":"k","q":"İki faktörlü doğrulama (2FA) neden şart?","a":"Şifre çalınsa bile ikinci faktör (uygulama kodu, güvenlik anahtarı) olmadan hesaba girilemez. Kuruluşlar üyelerine zorunlu tutabilir."},{"id":"gh2-2.05","c":"gh2-2","t":"s","q":"SSH ile kimlik doğrulamada GitHub'a hangi anahtar yüklenir?","a":"Açık (public) anahtar","o":["Özel (private) anahtar","İkisi birden","PAT"],"n":"Özel anahtar bilgisayarında kalır, asla paylaşılmaz."},{"id":"gh2-2.06","c":"gh2-2","t":"k","q":"SAML SSO nedir?","a":"Kurumsal hesaplarda kullanıcıların şirketin kimlik sağlayıcısıyla (ör. Okta, Entra ID) GitHub'a tek oturumla girmesi; erişim merkezden yönetilir."},{"id":"gh2-2.07","c":"gh2-2","t":"k","q":"Takımlar (teams) neden kullanılır?","a":"İzni kişi kişi değil gruba verirsin: \"backend\" takımına yazma izni gibi. `@kurulus/takim` ile hepsini birden etiketlersin."},{"id":"gh2-3.01","c":"gh2-3","t":"k","q":"InnerSource nedir?","a":"Açık kaynak çalışma biçimini (herkes görür, PR ile katkı verir, süreç belgelidir) şirket içinde uygulamak; ekipler arası tekrar kullanım ve şeffaflık artar."},{"id":"gh2-3.02","c":"gh2-3","t":"s","q":"Sadece kuruluş üyelerinin görebildiği repo görünürlüğü hangisi?","a":"Internal","o":["Public","Private","Hidden"],"n":"Internal, kurumsal hesaplarda InnerSource için kullanılır."},{"id":"gh2-3.03","c":"gh2-3","t":"k","q":"CONTRIBUTING.md ve CODEOWNERS ne işe yarar?","a":"CONTRIBUTING: nasıl katkı verileceğinin kuralları. CODEOWNERS: hangi dosyanın sahibi kim; o dosyaya dokunan PR'larda bu kişiler otomatik inceleyici olur."},{"id":"gh2-3.04","c":"gh2-3","t":"s","q":"Bağımlılıklardaki bilinen açıklar için uyarı veren ve güncelleme PR'ı açan araç?","a":"Dependabot","o":["CodeQL","Secret scanning","GitHub Pages"]},{"id":"gh2-3.05","c":"gh2-3","t":"k","q":"Code scanning (CodeQL) ne yapar?","a":"Kodu statik olarak analiz edip SQL injection gibi güvenlik açıklarını ve hatalı kalıpları bulur; sonuçları PR'da ve Security sekmesinde gösterir."},{"id":"gh2-3.06","c":"gh2-3","t":"k","q":"Secret scanning ve push protection ne yapar?","a":"Repoda API anahtarı, token gibi sırları arar; push protection sırrı içeren push'u daha GitHub'a ulaşmadan engeller."},{"id":"gh2-3.07","c":"gh2-3","t":"y","q":"Dependabot ayar dosyasının yolu nedir?","a":".github/dependabot.yml","alt":[".github/dependabot.yaml"],"rx":[]},{"id":"gh2-3.08","c":"gh2-3","t":"k","q":"Branch protection (dal koruma) kurallarına örnek?","a":"main'e doğrudan push yasak · birleştirmeden önce en az 1 onay · testler geçmeli · force push yasak."},{"id":"gh2-3.09","c":"gh2-3","t":"k","q":"SECURITY.md ne içerir?","a":"Güvenlik açığı nasıl ve kime bildirilir, hangi sürümler destekleniyor. GitHub bunu Security sekmesinde gösterir."},{"id":"sh1-1.01","c":"sh1-1","t":"y","q":"Şu an hangi klasörde olduğunu yazdır.","a":"pwd","alt":[],"rx":[]},{"id":"sh1-1.02","c":"sh1-1","t":"y","q":"Bulunduğun klasördeki dosyaları listele.","a":"ls","alt":[],"rx":[]},{"id":"sh1-1.03","c":"sh1-1","t":"s","q":"Mutlak (absolute) yol ile göreli (relative) yol farkı?","a":"Mutlak yol `/` ile başlar ve nerede olursan ol aynı yeri gösterir; göreli yol bulunduğun yere göre yorumlanır","o":["Mutlak yol hep daha kısadır","Göreli yol `/` ile başlar","Fark yok"]},{"id":"sh1-1.04","c":"sh1-1","t":"y","q":"Bir üst klasöre çık.","a":"cd ..","alt":["cd ../"],"rx":[]},{"id":"sh1-1.05","c":"sh1-1","t":"y","q":"Ev (home) dizinine dön.","a":"cd ~","alt":["cd","cd $HOME"],"rx":[]},{"id":"sh1-1.06","c":"sh1-1","t":"y","q":"`rapor.csv`'yi `yedek/` klasörüne kopyala.","a":"cp rapor.csv yedek/","alt":["cp rapor.csv yedek"],"rx":[]},{"id":"sh1-1.07","c":"sh1-1","t":"y","q":"`eski.txt`'nin adını `yeni.txt` yap.","a":"mv eski.txt yeni.txt","alt":[],"rx":[]},{"id":"sh1-1.08","c":"sh1-1","t":"y","q":"`deneme.txt` dosyasını sil.","a":"rm deneme.txt","alt":[],"rx":[]},{"id":"sh1-1.09","c":"sh1-1","t":"y","q":"`raporlar` adında yeni bir klasör oluştur.","a":"mkdir raporlar","alt":[],"rx":[]},{"id":"sh1-1.10","c":"sh1-1","t":"s","q":"`rmdir` ne zaman hata verir?","a":"Klasör boş değilse","o":["Klasör boşsa","Adında Türkçe karakter varsa","Hiçbir zaman"],"n":"İçi dolu klasör için `rm -r` gerekir; dikkatli kullan."},{"id":"sh1-2.01","c":"sh1-2","t":"y","q":"`satis.csv` dosyasının tamamını ekrana yazdır.","a":"cat satis.csv","alt":[],"rx":[]},{"id":"sh1-2.02","c":"sh1-2","t":"k","q":"`less` içinde nasıl gezinilir?","a":"Boşluk: sonraki sayfa · `:n` sonraki dosya · `:p` önceki dosya · `q` çıkış. Büyük dosyaları sayfa sayfa okumak için."},{"id":"sh1-2.03","c":"sh1-2","t":"y","q":"`satis.csv`'nin ilk 5 satırını göster.","a":"head -n 5 satis.csv","alt":["head -5 satis.csv"],"rx":[]},{"id":"sh1-2.04","c":"sh1-2","t":"k","q":"Tab tuşu ne yapar?","a":"Komut ve dosya adını otomatik tamamlar; birden çok seçenek varsa iki kez basınca listeler. Yazım hatası ve zaman kazandırır."},{"id":"sh1-2.05","c":"sh1-2","t":"y","q":"Bulunduğun klasörün altındaki her şeyi (alt klasörler dahil) listele.","a":"ls -R","alt":[],"rx":[]},{"id":"sh1-2.06","c":"sh1-2","t":"y","q":"`head` komutunun kılavuz sayfasını aç.","a":"man head","alt":[],"rx":[]},{"id":"sh1-2.07","c":"sh1-2","t":"y","q":"Virgülle ayrılmış `satis.csv`'den 2. ve 5. sütunları seç.","a":"cut -d , -f 2,5 satis.csv","alt":["cut -f 2,5 -d , satis.csv","cut -d \",\" -f 2,5 satis.csv","cut -d ',' -f 2,5 satis.csv"],"rx":[]},{"id":"sh1-2.08","c":"sh1-2","t":"s","q":"`cut -d , -f 3` neden bazen yanlış sütun verir?","a":"Değerin içinde tırnaklı virgül varsa (\"Ankara, TR\") cut onu da ayraç sayar","o":["cut sadece ilk 1000 satırı okur","Sütun numaraları 0'dan başlar","cut sayıları atar"]},{"id":"sh1-2.09","c":"sh1-2","t":"y","q":"Komut geçmişini göster.","a":"history","alt":[],"rx":[]},{"id":"sh1-2.10","c":"sh1-2","t":"y","q":"`satis.csv`'de \"Izmir\" geçen satırları bul.","a":"grep Izmir satis.csv","alt":[],"rx":[]},{"id":"sh1-2.11","c":"sh1-2","t":"s","q":"`grep -v` ne yapar?","a":"Eşleşmeyen satırları gösterir","o":["Satır numaralarını gösterir","Büyük/küçük harfi yok sayar","Sadece eşleşme sayısını verir"],"n":"-n satır no · -i harf duyarsız · -c sayı · -v tersini alır"},{"id":"sh1-2.12","c":"sh1-2","t":"k","q":"`!head` ve `!55` ne yapar?","a":"`!head`: en son çalışan head komutunu tekrar çalıştırır. `!55`: history'deki 55 numaralı komutu çalıştırır."},{"id":"sh1-3.01","c":"sh1-3","t":"y","q":"`satis.csv`'nin ilk 5 satırını `ilk5.csv` dosyasına yaz.","a":"head -n 5 satis.csv > ilk5.csv","alt":["head -5 satis.csv > ilk5.csv"],"rx":[]},{"id":"sh1-3.02","c":"sh1-3","t":"s","q":"`>` ile `>>` farkı?","a":"`>` dosyanın üzerine yazar, `>>` sonuna ekler","o":["`>>` üzerine yazar, `>` ekler","İkisi aynı","`>>` hata çıktısını yönlendirir"]},{"id":"sh1-3.03","c":"sh1-3","t":"k","q":"Pipe (`|`) ne yapar?","a":"Soldaki komutun çıktısını sağdakinin girdisi yapar; ara dosya olmadan komutları zincirler: `cut ... | sort | uniq`."},{"id":"sh1-3.04","c":"sh1-3","t":"y","q":"`satis.csv`'nin kaç satır olduğunu say.","a":"wc -l satis.csv","alt":["cat satis.csv | wc -l","wc -l \u003c satis.csv"],"rx":[]},{"id":"sh1-3.05","c":"sh1-3","t":"y","q":"`satis.csv`'yi başlık satırı olmadan (2. satırdan itibaren) yazdır.","a":"tail -n +2 satis.csv","alt":[],"rx":[]},{"id":"sh1-3.06","c":"sh1-3","t":"y","q":"`satis.csv`'nin 3. sütunundaki benzersiz değerleri bul (sırala, tekrarları at).","a":"cut -d , -f 3 satis.csv | sort | uniq","alt":["cut -d , -f 3 satis.csv | sort -u","cut -d \",\" -f 3 satis.csv | sort | uniq"],"rx":[]},{"id":"sh1-3.07","c":"sh1-3","t":"s","q":"`uniq` neden önce `sort` ister?","a":"uniq sadece yan yana duran tekrarları siler","o":["Sıralı olmayan dosyada hata verir","sort tekrarları siler, uniq sayar","Gerek yok, alışkanlık"]},{"id":"sh1-3.08","c":"sh1-3","t":"y","q":"Sıralanmış değerleri kaç kez geçtikleriyle birlikte say.","a":"uniq -c","alt":[],"rx":[]},{"id":"sh1-3.09","c":"sh1-3","t":"s","q":"`sort -n -r` ne yapar?","a":"Sayısal olarak büyükten küçüğe sıralar","o":["Alfabetik ve tersten","Rastgele karıştırır","Sadece negatif sayıları sıralar"]},{"id":"sh1-3.10","c":"sh1-3","t":"s","q":"`ls *.csv` içindeki `*` ne demek?","a":"Herhangi sayıda herhangi karakter","o":["Tam olarak bir karakter","Sadece rakamlar","Gizli dosyalar"],"n":"`?` tek karakter · `[ab]` köşeli içindekilerden biri · `{a,b}` seçeneklerden biri"},{"id":"sh1-3.11","c":"sh1-3","t":"k","q":"Çalışan bir komutu nasıl durdurursun?","a":"Ctrl + C. Girdi bekleyen bir komut (ör. dosya adı verilmemiş `head`) da böyle durdurulur."},{"id":"sh1-4.01","c":"sh1-4","t":"k","q":"Ortam değişkenlerine örnek?","a":"`HOME` ev dizini · `PWD` bulunduğun yer · `SHELL` kullanılan kabuk · `USER` kullanıcı adı. `set` hepsini listeler."},{"id":"sh1-4.02","c":"sh1-4","t":"y","q":"`USER` değişkeninin değerini yazdır.","a":"echo $USER","alt":["echo \"$USER\"","echo ${USER}"],"rx":[]},{"id":"sh1-4.03","c":"sh1-4","t":"y","q":"`dosya` adında bir kabuk değişkeni oluştur, değeri `satis.csv` olsun.","a":"dosya=satis.csv","alt":["dosya=\"satis.csv\"","dosya='satis.csv'"],"rx":[]},{"id":"sh1-4.04","c":"sh1-4","t":"s","q":"`dosya = satis.csv` neden çalışmaz?","a":"`=` etrafında boşluk olamaz; kabuk `dosya`'yı komut sanır","o":["Değişken adı büyük harf olmalı","Değer tırnaklı olmalı","Çalışır"]},{"id":"sh1-4.05","c":"sh1-4","t":"y","q":"`veri/` klasöründeki her `.csv` dosyasının adını yazdıran tek satırlık for döngüsü.","a":"for f in veri/*.csv; do echo $f; done","alt":[],"rx":[{"p":"^for (\\w+) in veri/\\*\\.csv; do echo \"?\\$\\{?\\1\\}?\"?; done$","f":""}]},{"id":"sh1-4.06","c":"sh1-4","t":"k","q":"Dosya adında boşluk varsa ne olur?","a":"Kabuk boşluktan böler, iki ayrı dosya sanır. Adı tırnak içine al (`\"aylik rapor.csv\"`) ve değişkeni `\"$f\"` diye kullan."},{"id":"sh1-4.07","c":"sh1-4","t":"y","q":"`for f in veri/*.csv; do ___; done` boşluğuna her dosyanın ilk satırını yazdıran komutu yaz.","a":"head -n 1 $f","alt":["head -n 1 \"$f\"","head -1 $f","head -1 \"$f\""],"rx":[]},{"id":"sh1-4.08","c":"sh1-4","t":"k","q":"Döngü içinde birden çok komut nasıl yazılır?","a":"Noktalı virgülle ayır: `for f in *.csv; do echo $f; head -n 2 $f | tail -n 1; done`"},{"id":"sh1-5.01","c":"sh1-5","t":"k","q":"nano'nun temel kısayolları?","a":"Ctrl+K satırı kes · Ctrl+U yapıştır · Ctrl+O kaydet · Ctrl+X çık."},{"id":"sh1-5.02","c":"sh1-5","t":"y","q":"`ozet.sh` betiğini çalıştır.","a":"bash ozet.sh","alt":[],"rx":[]},{"id":"sh1-5.03","c":"sh1-5","t":"s","q":"Betikte `$@` neyi temsil eder?","a":"Betiğe verilen tüm argümanları","o":["Sadece ilk argümanı","Argüman sayısını","Betiğin adını"]},{"id":"sh1-5.04","c":"sh1-5","t":"s","q":"`bash sutun.sh satis.csv 3` çağrısında `$2` nedir?","a":"3","o":["satis.csv","sutun.sh","2"]},{"id":"sh1-5.05","c":"sh1-5","t":"y","q":"Son 3 komutunu `adimlar.txt` dosyasına kaydet.","a":"history | tail -n 3 > adimlar.txt","alt":["history | tail -3 > adimlar.txt"],"rx":[]},{"id":"sh1-5.06","c":"sh1-5","t":"k","q":"Betik yazmanın faydası?","a":"Sık yaptığın komut dizisini tek komuta çevirirsin: tekrarlanabilir, paylaşılabilir, hata ihtimali düşük."},{"id":"sh1-5.07","c":"sh1-5","t":"k","q":"Betik girdi beklerken takılı kaldı (dosya adı verilmeden `head` çalıştı). Ne yaparsın?","a":"Ctrl+C ile durdur, betiği gereken argümanla yeniden çalıştır."},{"id":"bash1-1.01","c":"bash1-1","t":"y","q":"Bash betiğinin ilk satırına yazılan shebang.","a":"#!/bin/bash","alt":["#!/usr/bin/bash","#!/usr/bin/env bash"],"rx":[]},{"id":"bash1-1.02","c":"bash1-1","t":"s","q":"`./betik.sh` diye çalıştırmak için ne gerekir?","a":"Çalıştırma izni: `chmod +x betik.sh`","o":["Dosyanın .bash uzantılı olması","sudo","Hiçbir şey"]},{"id":"bash1-1.03","c":"bash1-1","t":"k","q":"Üç standart akış nedir?","a":"STDIN (0) girdi · STDOUT (1) normal çıktı · STDERR (2) hata çıktısı. `2> /dev/null` hataları çöpe atar."},{"id":"bash1-1.04","c":"bash1-1","t":"s","q":"`$#` neyi verir?","a":"Argüman sayısını","o":["Tüm argümanları","Son komutun çıkış kodunu","Betiğin süreç numarasını"]},{"id":"bash1-1.05","c":"bash1-1","t":"y","q":"Hata çıktısını yok sayarak `bash betik.sh` çalıştır.","a":"bash betik.sh 2> /dev/null","alt":[],"rx":[]},{"id":"bash1-1.06","c":"bash1-1","t":"y","q":"`sed` ile `rapor.txt`'deki tüm \"hata\" kelimelerini \"uyari\" yapıp ekrana yaz.","a":"sed 's/hata/uyari/g' rapor.txt","alt":["cat rapor.txt | sed 's/hata/uyari/g'"],"rx":[]},{"id":"bash1-1.07","c":"bash1-1","t":"k","q":"Komut satırı pipeline'ı betiğe nasıl dönüşür?","a":"Çalışan komutları shebang'li bir `.sh` dosyasına yaz, sabit dosya adları yerine `$1` gibi argümanlar kullan, `bash betik.sh dosya.csv` ile çalıştır."},{"id":"bash1-2.01","c":"bash1-2","t":"s","q":"`isim=\"Ay\"; echo '$isim'` ne yazdırır?","a":"$isim","o":["Ay","Hata","Boş satır"],"n":"Tek tırnak her şeyi olduğu gibi yazar; çift tırnak değişkeni açar."},{"id":"bash1-2.02","c":"bash1-2","t":"y","q":"`date` komutunun çıktısını `simdi` değişkenine ata (komut ikamesi).","a":"simdi=$(date)","alt":["simdi=`date`","simdi=\"$(date)\""],"rx":[]},{"id":"bash1-2.03","c":"bash1-2","t":"s","q":"`expr 5 / 2` ne verir?","a":"2","o":["2.5","3","Hata"],"n":"expr ve $(( )) sadece tam sayı bilir; ondalık için `bc`."},{"id":"bash1-2.04","c":"bash1-2","t":"y","q":"`bc` ile 7'yi 3'e 2 ondalık basamakla böl.","a":"echo \"scale=2; 7 / 3\" | bc","alt":["echo 'scale=2; 7 / 3' | bc","echo \"scale=2; 7/3\" | bc","echo 'scale=2; 7/3' | bc"],"rx":[]},{"id":"bash1-2.05","c":"bash1-2","t":"y","q":"İçinde 10 20 30 olan `sayilar` dizisini oluştur.","a":"sayilar=(10 20 30)","alt":[],"rx":[]},{"id":"bash1-2.06","c":"bash1-2","t":"s","q":"`${sayilar[@]}` ne verir?","a":"Dizinin tüm elemanlarını","o":["Eleman sayısını","İlk elemanı","Son elemanı"]},{"id":"bash1-2.07","c":"bash1-2","t":"y","q":"`sayilar` dizisinin eleman sayısını yazdır.","a":"echo ${#sayilar[@]}","alt":[],"rx":[]},{"id":"bash1-2.08","c":"bash1-2","t":"y","q":"`sayilar` dizisinin sonuna 40 ekle.","a":"sayilar+=(40)","alt":[],"rx":[]},{"id":"bash1-2.09","c":"bash1-2","t":"k","q":"İlişkili dizi (associative array) nedir?","a":"Anahtar–değer dizisi: `declare -A sehir=([ad]=\"Izmir\" [plaka]=35)`; `${sehir[ad]}` değeri, `${!sehir[@]}` anahtarları verir. macOS'taki eski bash 3.2 desteklemez, bash 4+ gerekir."},{"id":"bash1-3.01","c":"bash1-3","t":"k","q":"if söz dizimi?","a":"`if [ koşul ]; then ... elif [ koşul ]; then ... else ... fi` — köşeli parantezlerin içinde boşluk zorunlu."},{"id":"bash1-3.02","c":"bash1-3","t":"s","q":"`[ $x -gt 5 ]` neyi kontrol eder?","a":"x, 5'ten büyük mü","o":["x, 5'e eşit mi","x, 5'ten küçük mü","x bir dosya mı"],"n":"-eq -ne -lt -le -gt -ge"},{"id":"bash1-3.03","c":"bash1-3","t":"s","q":"`[ -d \"$1\" ]` neyi kontrol eder?","a":"$1 bir klasör mü","o":["$1 bir dosya mı","$1 boş mu","$1 silinebilir mi"],"n":"-e var mı · -f dosya mı · -r okunabilir mi · -x çalıştırılabilir mi"},{"id":"bash1-3.04","c":"bash1-3","t":"y","q":"1'den 5'e kadar sayıları yazdıran tek satırlık for döngüsü (süslü parantez açılımıyla).","a":"for i in {1..5}; do echo $i; done","alt":[],"rx":[{"p":"^for (\\w+) in \\{1\\.\\.5\\}; do echo \"?\\$\\{?\\1\\}?\"?; done$","f":""}]},{"id":"bash1-3.05","c":"bash1-3","t":"k","q":"C tarzı for döngüsü?","a":"`for ((i=0; i\u003c10; i+=2)); do echo $i; done` — çift parantez içinde aritmetik."},{"id":"bash1-3.06","c":"bash1-3","t":"k","q":"while döngüsü örneği?","a":"`x=1; while [ $x -le 3 ]; do echo $x; ((x+=1)); done` — koşul doğru oldukça döner; sayacı artırmayı unutursan sonsuz döngü."},{"id":"bash1-3.07","c":"bash1-3","t":"k","q":"case söz dizimi?","a":"`case \"$uzanti\" in csv|txt) echo metin ;; jpg) echo resim ;; *) echo bilinmiyor ;; esac` — `;;` her dalı bitirir, `*` varsayılan dal."},{"id":"bash1-3.08","c":"bash1-3","t":"s","q":"`komut1 && komut2` ne yapar?","a":"komut1 başarılıysa komut2'yi çalıştırır","o":["İkisini paralel çalıştırır","komut1 başarısızsa komut2'yi çalıştırır","İkisini de her durumda çalıştırır"],"n":"`||` tam tersi: ilki başarısızsa ikincisi çalışır."},{"id":"bash1-4.01","c":"bash1-4","t":"y","q":"\"Merhaba\" yazdıran `selamla` fonksiyonunu tek satırda tanımla.","a":"selamla() { echo \"Merhaba\"; }","alt":["function selamla { echo \"Merhaba\"; }","selamla() { echo Merhaba; }","function selamla() { echo \"Merhaba\"; }"],"rx":[]},{"id":"bash1-4.02","c":"bash1-4","t":"s","q":"Bash'te fonksiyon içinde tanımlanan değişken varsayılan olarak nasıldır?","a":"Global: fonksiyon dışından da görülür","o":["Lokal: sadece fonksiyonda yaşar","Salt okunur","Fonksiyon bitince silinir"],"n":"Lokal yapmak için `local`."},{"id":"bash1-4.03","c":"bash1-4","t":"k","q":"Bash fonksiyonu veri nasıl \"döndürür\"?","a":"`return` sadece 0–255 arası çıkış kodu verir (`$?`). Veri için fonksiyon `echo` yapar, çağıran `sonuc=$(fonk)` ile yakalar."},{"id":"bash1-4.04","c":"bash1-4","t":"s","q":"`$?` neyi tutar?","a":"Son çalışan komutun çıkış kodunu","o":["Argüman sayısını","Rastgele bir sayı","Son çıktıyı"],"n":"0 = başarılı, 0 dışı = hata"},{"id":"bash1-4.05","c":"bash1-4","t":"s","q":"Cron satırındaki 5 alanın sırası?","a":"dakika · saat · ayın günü · ay · haftanın günü","o":["saat · dakika · gün · ay · yıl","saniye · dakika · saat · gün · ay","gün · ay · yıl · saat · dakika"]},{"id":"bash1-4.06","c":"bash1-4","t":"y","q":"Her gün 02:30'da `yedek.sh`'yi çalıştıran cron satırı.","a":"30 2 * * * bash yedek.sh","alt":[],"rx":[{"p":"^30 2 \\* \\* \\* .*yedek\\.sh$","f":""}]},{"id":"bash1-4.07","c":"bash1-4","t":"y","q":"Mevcut kullanıcının cron işlerini listele.","a":"crontab -l","alt":[],"rx":[]},{"id":"bash1-4.08","c":"bash1-4","t":"k","q":"`*/15 * * * *` ne demek?","a":"Her 15 dakikada bir. `15,45 * * * *` ise her saatin 15. ve 45. dakikasında."},{"id":"py1-1.01","c":"py1-1","t":"s","q":"`7 // 2` ve `7 % 2` sonuçları?","a":"3 ve 1","o":["3.5 ve 1","3 ve 0.5","4 ve 1"],"n":"// tam bölme · % kalan · ** üs"},{"id":"py1-1.02","c":"py1-1","t":"y","q":"2 üzeri 10'u Python'da yaz.","a":"2 ** 10","alt":["pow(2, 10)"],"rx":[]},{"id":"py1-1.03","c":"py1-1","t":"s","q":"`type(3.0)` ne döner?","a":"float","o":["int","str","bool"]},{"id":"py1-1.04","c":"py1-1","t":"s","q":"`\"ab\" + \"cd\"` ne verir?","a":"'abcd'","o":["'ab cd'","Hata","['ab', 'cd']"]},{"id":"py1-1.05","c":"py1-1","t":"s","q":"`\"5\" + 3` ne olur?","a":"TypeError: str ile int toplanamaz","o":["8","'53'","'8'"],"n":"Önce dönüştür: int(\"5\") + 3 ya da \"5\" + str(3)"},{"id":"py1-1.06","c":"py1-1","t":"y","q":"`yas` (int) değişkenini metne çevirip \"Yaş: \" ile birleştir.","a":"\"Yaş: \" + str(yas)","alt":[],"rx":[]},{"id":"py1-1.07","c":"py1-1","t":"k","q":"Python'un temel veri tipleri?","a":"`int` tam sayı · `float` ondalıklı · `str` metin · `bool` True/False."},{"id":"py1-1.08","c":"py1-1","t":"s","q":"`True + True` ne verir?","a":"2","o":["True","Hata","'TrueTrue'"],"n":"bool aslında int'in alt türüdür: True=1, False=0"},{"id":"py1-2.01","c":"py1-2","t":"s","q":"`x = [\"a\", \"b\", \"c\", \"d\"]` için `x[-1]`?","a":"'d'","o":["'a'","'c'","Hata"]},{"id":"py1-2.02","c":"py1-2","t":"s","q":"Aynı listede `x[1:3]`?","a":"['b', 'c']","o":["['b', 'c', 'd']","['a', 'b', 'c']","['c', 'd']"],"n":"Başlangıç dahil, bitiş hariç."},{"id":"py1-2.03","c":"py1-2","t":"s","q":"Aynı listede `x[:2]`?","a":"['a', 'b']","o":["['a', 'b', 'c']","['c', 'd']","['b']"]},{"id":"py1-2.04","c":"py1-2","t":"s","q":"`m = [[1, 2], [3, 4]]` için `m[1][0]`?","a":"3","o":["2","1","4"]},{"id":"py1-2.05","c":"py1-2","t":"y","q":"`x` listesine `[\"e\", \"f\"]`'yi `+` ile ekleyip sonucu `y`'ye ata.","a":"y = x + [\"e\", \"f\"]","alt":[],"rx":[]},{"id":"py1-2.06","c":"py1-2","t":"y","q":"`x` listesinin ilk elemanını sil.","a":"del x[0]","alt":["del(x[0])"],"rx":[]},{"id":"py1-2.07","c":"py1-2","t":"s","q":"`y = x` yazdın, sonra `y[0] = \"z\"`. `x[0]` ne olur?","a":"'z' — y ve x aynı listeyi gösterir","o":["'a' — y bağımsız bir kopya","Hata","None"],"n":"Bağımsız kopya için `list(x)` ya da `x[:]`"},{"id":"py1-2.08","c":"py1-2","t":"y","q":"`x` listesinin bağımsız bir kopyasını `y`'ye ata.","a":"y = list(x)","alt":["y = x[:]","y = x.copy()"],"rx":[]},{"id":"py1-3.01","c":"py1-3","t":"y","q":"`x` listesindeki en büyük değeri veren yerleşik fonksiyon çağrısı.","a":"max(x)","alt":[],"rx":[]},{"id":"py1-3.02","c":"py1-3","t":"y","q":"`3.14159`'u 2 basamağa yuvarla.","a":"round(3.14159, 2)","alt":[],"rx":[]},{"id":"py1-3.03","c":"py1-3","t":"y","q":"`x` listesini büyükten küçüğe sıralı yeni bir liste olarak döndür.","a":"sorted(x, reverse=True)","alt":[],"rx":[]},{"id":"py1-3.04","c":"py1-3","t":"s","q":"Fonksiyon ile metot farkı?","a":"Metot bir nesneye aittir ve nokta ile çağrılır: `x.append(4)`","o":["Metotlar sadece sayılarla çalışır","Fonksiyonlar paket gerektirir","Fark yoktur"]},{"id":"py1-3.05","c":"py1-3","t":"s","q":"`\"kahve\".upper()` ne döner?","a":"'KAHVE'","o":["'Kahve'","'kahve'","Hata"]},{"id":"py1-3.06","c":"py1-3","t":"y","q":"`x` listesinde `\"a\"`'nın kaç kez geçtiğini metotla say.","a":"x.count(\"a\")","alt":[],"rx":[]},{"id":"py1-3.07","c":"py1-3","t":"k","q":"`append`, `remove`, `reverse`, `index` ne yapar?","a":"`x.append(v)` sona ekler · `x.remove(v)` ilk eşleşeni siler · `x.reverse()` ters çevirir · `x.index(v)` ilk konumunu verir."},{"id":"py1-3.08","c":"py1-3","t":"y","q":"numpy'yi `np` takma adıyla içe aktar.","a":"import numpy as np","alt":[],"rx":[]},{"id":"py1-3.09","c":"py1-3","t":"y","q":"math paketinden sadece `pi`'yi içe aktar.","a":"from math import pi","alt":[],"rx":[]},{"id":"py1-4.01","c":"py1-4","t":"s","q":"NumPy dizisinin listeden en önemli farkı?","a":"İşlemler eleman eleman yapılır: `np.array([1, 2]) * 2` → `[2, 4]`","o":["Listeler her zaman daha hızlıdır","NumPy dizisi farklı tipleri karışık tutar","NumPy dizisine eleman eklenemez"]},{"id":"py1-4.02","c":"py1-4","t":"s","q":"`[1, 2] + [3, 4]` ile `np.array([1, 2]) + np.array([3, 4])` farkı?","a":"Liste birleştirir [1, 2, 3, 4]; NumPy toplar [4, 6]","o":["İkisi de [4, 6]","İkisi de [1, 2, 3, 4]","Liste toplar, NumPy birleştirir"]},{"id":"py1-4.03","c":"py1-4","t":"y","q":"`boy` NumPy dizisinde 1.8'den büyük değerleri seç (boolean indeksleme).","a":"boy[boy > 1.8]","alt":[],"rx":[]},{"id":"py1-4.04","c":"py1-4","t":"s","q":"`np.array([1, \"a\", True])` neye dönüşür?","a":"Hepsi metne (str) çevrilir","o":["Karışık tipler korunur","Hata verir","Hepsi bool olur"],"n":"NumPy dizisi tek tip tutar."},{"id":"py1-4.05","c":"py1-4","t":"y","q":"2B `veri` dizisinin şeklini (satır, sütun) öğren.","a":"veri.shape","alt":[],"rx":[]},{"id":"py1-4.06","c":"py1-4","t":"y","q":"2B `veri` dizisinin 2. sütununun tamamını seç.","a":"veri[:, 1]","alt":[],"rx":[]},{"id":"py1-4.07","c":"py1-4","t":"k","q":"NumPy'nin temel istatistik fonksiyonları?","a":"`np.mean`, `np.median`, `np.std`, `np.sum`, `np.sort`, `np.corrcoef` (korelasyon)."},{"id":"py1-4.08","c":"py1-4","t":"y","q":"Ortalaması 1.75, standart sapması 0.2 olan 5000 değer üret.","a":"np.random.normal(1.75, 0.2, 5000)","alt":["np.random.normal(loc=1.75, scale=0.2, size=5000)"],"rx":[]},{"id":"py2-1.01","c":"py2-1","t":"y","q":"`yil` ve `nufus` listeleriyle çizgi grafik çiz.","a":"plt.plot(yil, nufus)","alt":[],"rx":[]},{"id":"py2-1.02","c":"py2-1","t":"y","q":"`gdp` ve `omur` ile dağılım (scatter) grafiği çiz.","a":"plt.scatter(gdp, omur)","alt":[],"rx":[]},{"id":"py2-1.03","c":"py2-1","t":"s","q":"Zaman içindeki değişimi göstermek için hangi grafik daha uygun?","a":"Çizgi (plot)","o":["Dağılım (scatter)","Pasta","Histogram"]},{"id":"py2-1.04","c":"py2-1","t":"y","q":"x eksenini logaritmik yap.","a":"plt.xscale('log')","alt":[],"rx":[]},{"id":"py2-1.05","c":"py2-1","t":"y","q":"`omur` verisinin 20 kutulu histogramını çiz.","a":"plt.hist(omur, bins=20)","alt":[],"rx":[]},{"id":"py2-1.06","c":"py2-1","t":"k","q":"Grafiği özelleştirmenin temel fonksiyonları?","a":"`plt.xlabel`, `plt.ylabel`, `plt.title`, `plt.xticks(degerler, etiketler)`, `plt.grid(True)`, `plt.text(x, y, \"yazı\")`."},{"id":"py2-1.07","c":"py2-1","t":"s","q":"scatter'da `s=`, `c=` ve `alpha=` neyi ayarlar?","a":"Nokta boyutu, renk, saydamlık","o":["Ölçek, sütun, eksen","Boyut, kontrast, açı","Sıra, kategori, etiket"]},{"id":"py2-1.08","c":"py2-1","t":"k","q":"`plt.show()` ve `plt.clf()`?","a":"`show` grafiği gösterir; `clf` mevcut figürü temizler, yeni grafik üst üste binmesin."},{"id":"py2-2a.01","c":"py2-2a","t":"y","q":"Türkiye → Ankara, Japonya → Tokyo eşleşmeli `baskent` sözlüğünü oluştur.","a":"baskent = {\"turkiye\": \"ankara\", \"japonya\": \"tokyo\"}","alt":[],"rx":[{"p":"^baskent ?= ?\\{ ?[\"'].+[\"'] ?: ?[\"'].+[\"'] ?, ?[\"'].+[\"'] ?: ?[\"'].+[\"'] ?\\}$","f":""}],"n":"Anahtar yazımı sana kalmış."},{"id":"py2-2a.02","c":"py2-2a","t":"y","q":"`baskent` sözlüğünün anahtarlarını göster.","a":"baskent.keys()","alt":[],"rx":[]},{"id":"py2-2a.03","c":"py2-2a","t":"s","q":"Sözlük anahtarı olarak hangisi kullanılamaz?","a":"Liste: [\"a\", \"b\"]","o":["\"metin\"","42","(\"demet\", 1)"],"n":"Anahtarlar değiştirilemez (immutable) ve benzersiz olmalı."},{"id":"py2-2a.04","c":"py2-2a","t":"y","q":"`baskent` sözlüğüne \"italya\": \"roma\" ekle.","a":"baskent[\"italya\"] = \"roma\"","alt":[],"rx":[]},{"id":"py2-2a.05","c":"py2-2a","t":"y","q":"`baskent`'ten \"japonya\" anahtarını sil.","a":"del baskent[\"japonya\"]","alt":["del(baskent[\"japonya\"])","baskent.pop(\"japonya\")"],"rx":[]},{"id":"py2-2a.06","c":"py2-2a","t":"y","q":"İç içe `ulkeler` sözlüğünde \"fransa\"nın \"baskent\" değerini al.","a":"ulkeler[\"fransa\"][\"baskent\"]","alt":[],"rx":[]},{"id":"py2-2a.07","c":"py2-2a","t":"s","q":"`\"italya\" in baskent` ne döner?","a":"Anahtar varsa True, yoksa False","o":["Değeri","Anahtarın konumunu","Hata"]},{"id":"py2-2b.01","c":"py2-2b","t":"y","q":"`sozluk`'ten bir DataFrame oluştur (`pd` içe aktarılmış).","a":"pd.DataFrame(sozluk)","alt":[],"rx":[]},{"id":"py2-2b.02","c":"py2-2b","t":"y","q":"`df`'nin satır etiketlerini `[\"TR\", \"JP\", \"BR\"]` yap.","a":"df.index = [\"TR\", \"JP\", \"BR\"]","alt":[],"rx":[]},{"id":"py2-2b.03","c":"py2-2b","t":"y","q":"`ulkeler.csv`'yi ilk sütunu index olacak şekilde oku.","a":"pd.read_csv(\"ulkeler.csv\", index_col=0)","alt":[],"rx":[]},{"id":"py2-2b.04","c":"py2-2b","t":"s","q":"`df[\"ulke\"]` ile `df[[\"ulke\"]]` farkı?","a":"Tek köşeli Series, çift köşeli DataFrame döner","o":["İkisi de Series","İkisi de DataFrame","Çift köşeli hata verir"]},{"id":"py2-2b.05","c":"py2-2b","t":"s","q":"`df[1:4]` neyi seçer?","a":"Konumu 1, 2, 3 olan satırları","o":["1'den 4'e sütunları","Konumu 1, 2, 3, 4 olan satırları","Hata"]},{"id":"py2-2b.06","c":"py2-2b","t":"s","q":"`loc` ile `iloc` farkı?","a":"loc etiketle (index adı), iloc konumla (0, 1, 2…) seçer","o":["loc konumla, iloc etiketle seçer","loc sadece satır, iloc sadece sütun","Fark yok"]},{"id":"py2-2b.07","c":"py2-2b","t":"y","q":"`df`'de \"TR\" ve \"BR\" satırlarının \"baskent\" sütununu DataFrame olarak seç.","a":"df.loc[[\"TR\", \"BR\"], [\"baskent\"]]","alt":[],"rx":[]},{"id":"py2-2b.08","c":"py2-2b","t":"y","q":"`df`'nin tüm satırlarında ilk iki sütunu konumla seç.","a":"df.iloc[:, [0, 1]]","alt":["df.iloc[:, 0:2]","df.iloc[:, :2]"],"rx":[]},{"id":"py2-3.01","c":"py2-3","t":"s","q":"`\"kedi\" \u003c \"kopek\"` ne döner?","a":"True — metinler alfabetik karşılaştırılır","o":["False","Hata","None"]},{"id":"py2-3.02","c":"py2-3","t":"s","q":"`x = 8` için `x > 5 and x \u003c 10`?","a":"True","o":["False","8","Hata"]},{"id":"py2-3.03","c":"py2-3","t":"s","q":"`not True or False`?","a":"False","o":["True","Hata","None"]},{"id":"py2-3.04","c":"py2-3","t":"s","q":"NumPy dizisinde `boy > 1.7 and boy \u003c 1.9` neden hata verir?","a":"`and` dizilerde eleman eleman çalışmaz; `np.logical_and` gerekir","o":["Diziler karşılaştırılamaz","and Python'da yoktur","Hata vermez"]},{"id":"py2-3.05","c":"py2-3","t":"y","q":"`boy` dizisinde 1.7'den büyük ve 1.9'dan küçük elemanlar için boolean dizi üret.","a":"np.logical_and(boy > 1.7, boy \u003c 1.9)","alt":["(boy > 1.7) & (boy \u003c 1.9)"],"rx":[]},{"id":"py2-3.06","c":"py2-3","t":"k","q":"if / elif / else akışı?","a":"İlk doğru koşulun bloğu çalışır, gerisine bakılmaz: `if x > 10: ... elif x > 5: ... else: ...`. Girinti (4 boşluk) bloğu belirler."},{"id":"py2-3.07","c":"py2-3","t":"y","q":"`df`'de \"alan\" sütunu 8'den büyük satırları filtrele.","a":"df[df[\"alan\"] > 8]","alt":["df[df.alan > 8]"],"rx":[]},{"id":"py2-3.08","c":"py2-3","t":"y","q":"`df`'de \"alan\" 8 ile 10 arasında (uçlar hariç) olan satırları filtrele.","a":"df[np.logical_and(df[\"alan\"] > 8, df[\"alan\"] \u003c 10)]","alt":["df[(df[\"alan\"] > 8) & (df[\"alan\"] \u003c 10)]"],"rx":[]},{"id":"py2-4.01","c":"py2-4","t":"k","q":"while ne zaman tercih edilir?","a":"Kaç tur döneceğini bilmediğinde, bir koşul sağlanana kadar: `while hata > 1: hata = hata / 4`."},{"id":"py2-4.02","c":"py2-4","t":"y","q":"`liste`'nin elemanlarını indeksleriyle gezen for satırı (`i`, `deger`).","a":"for i, deger in enumerate(liste):","alt":[],"rx":[]},{"id":"py2-4.03","c":"py2-4","t":"y","q":"`sozluk`'ün anahtar ve değerlerini gezen for satırı (`k`, `v`).","a":"for k, v in sozluk.items():","alt":[],"rx":[]},{"id":"py2-4.04","c":"py2-4","t":"s","q":"2B NumPy dizisinin tüm elemanlarını tek tek gezmek için?","a":"`for x in np.nditer(dizi):`","o":["`for x in dizi.items():`","`for x in dizi:`","`for x in range(dizi):`"],"n":"Düz `for x in dizi` 2B dizide satırları gezer."},{"id":"py2-4.05","c":"py2-4","t":"y","q":"`df`'nin satırlarını etiket ve satır olarak gezen for satırı (`etiket`, `satir`).","a":"for etiket, satir in df.iterrows():","alt":[],"rx":[]},{"id":"py2-4.06","c":"py2-4","t":"y","q":"`df`'ye \"ulke\" adlarının uzunluğunu tutan \"uzunluk\" sütununu apply ile ekle.","a":"df[\"uzunluk\"] = df[\"ulke\"].apply(len)","alt":[],"rx":[]},{"id":"py2-4.07","c":"py2-4","t":"s","q":"Sütun eklerken iterrows yerine apply'ın avantajı?","a":"Daha kısa ve çok daha hızlı; satır satır Python döngüsü yok","o":["Daha fazla bellek kullanır","Sadece sayılarla çalışır","Fark yok"]},{"id":"py2-4.08","c":"py2-4","t":"y","q":"\"ulke\" sütununu büyük harfe çevirip \"ULKE\" sütunu olarak ekle (apply ile).","a":"df[\"ULKE\"] = df[\"ulke\"].apply(str.upper)","alt":["df[\"ULKE\"] = df[\"ulke\"].str.upper()"],"rx":[]},{"id":"py2-5.01","c":"py2-5","t":"k","q":"`np.random.seed(123)` neden kullanılır?","a":"Rastgele sayı üretecini sabit bir noktadan başlatır: kod her çalıştığında aynı \"rastgele\" sayılar gelir, sonuç tekrarlanabilir olur."},{"id":"py2-5.02","c":"py2-5","t":"y","q":"1 ile 6 arasında (6 dahil) rastgele bir zar sayısı üret.","a":"np.random.randint(1, 7)","alt":[],"rx":[]},{"id":"py2-5.03","c":"py2-5","t":"s","q":"`np.random.rand()` ne üretir?","a":"0 ile 1 arasında rastgele bir ondalık","o":["1 ile 6 arası tam sayı","Rastgele bir liste","Normal dağılımdan bir sayı"]},{"id":"py2-5.04","c":"py2-5","t":"k","q":"Rastgele yürüyüş (random walk) nedir?","a":"Her adımı rastgele belirlenen yol: konumu listede tutup her adımda öncekine göre güncellersin. Hisse fiyatı, oyun skoru gibi şeyler böyle modellenir."},{"id":"py2-5.05","c":"py2-5","t":"k","q":"Simülasyonla olasılık nasıl tahmin edilir?","a":"Deneyi çok kez (ör. 500) tekrarla, sonuçları bir dizide topla, olayın oranını hesapla: `np.mean(sonlar >= 60)`."},{"id":"py2-5.06","c":"py2-5","t":"y","q":"Konum 0'ın altına inmesin: `adim - 1` ile 0'dan büyük olanı seç.","a":"max(0, adim - 1)","alt":["max(adim - 1, 0)"],"rx":[]},{"id":"py2-5.07","c":"py2-5","t":"k","q":"Tüm yürüyüşleri (liste listesi) NumPy dizisine çevirip son konumları almak?","a":"`tum = np.array(tum_yuruyusler)` → `tum[:, -1]` her yürüyüşün son konumu. Gerekirse `np.transpose` satır ve sütunları çevirir."},{"id":"fn1-1.01","c":"fn1-1","t":"k","q":"Fonksiyon tanımının parçaları?","a":"`def kare(deger):` başlık · girintili gövde · `return` ile sonuç · üç tırnaklı docstring ile açıklama."},{"id":"fn1-1.02","c":"fn1-1","t":"s","q":"print ile return farkı?","a":"return değeri çağırana geri verir; print sadece ekrana yazar","o":["İkisi aynı","print değeri döndürür","return ekrana yazar"]},{"id":"fn1-1.03","c":"fn1-1","t":"y","q":"`x`'in karesini döndüren `kare` fonksiyonunun ilk satırı.","a":"def kare(x):","alt":[],"rx":[]},{"id":"fn1-1.04","c":"fn1-1","t":"s","q":"Tuple (demet) için hangisi doğru?","a":"Değiştirilemez; `a, b = demet` ile açılabilir","o":["Liste gibi değiştirilebilir","Sadece iki eleman alır","Köşeli parantezle yazılır"]},{"id":"fn1-1.05","c":"fn1-1","t":"y","q":"Fonksiyondan `toplam` ve `ortalama`'yı aynı anda döndür.","a":"return toplam, ortalama","alt":["return (toplam, ortalama)"],"rx":[]},{"id":"fn1-1.06","c":"fn1-1","t":"k","q":"Docstring nereye yazılır, ne içerir?","a":"Fonksiyonun ilk satırına üç tırnakla: ne yaptığı, parametreleri, dönüş değeri. `help(fonk)` onu gösterir."},{"id":"fn1-2.01","c":"fn1-2","t":"k","q":"LEGB kuralı?","a":"Python bir ismi sırayla arar: Local (fonksiyon) → Enclosing (dış fonksiyon) → Global (modül) → Built-in (yerleşik)."},{"id":"fn1-2.02","c":"fn1-2","t":"s","q":"Fonksiyon içinden global bir değişkeni değiştirmek için ne gerekir?","a":"`global x` bildirimi","o":["`nonlocal x`","`static x`","Gerek yok, doğrudan atanır"]},{"id":"fn1-2.03","c":"fn1-2","t":"s","q":"`nonlocal` ne işe yarar?","a":"İç içe fonksiyonda dış fonksiyonun değişkenini değiştirmeye","o":["Global değişkeni değiştirmeye","Değişkeni silmeye","Sabit tanımlamaya"]},{"id":"fn1-2.04","c":"fn1-2","t":"k","q":"Closure nedir?","a":"İç fonksiyonun, dış fonksiyon bittikten sonra bile dış kapsamdaki değişkenleri hatırlaması: `def carpan(n): def f(x): return x * n; return f`."},{"id":"fn1-2.05","c":"fn1-2","t":"y","q":"`us` varsayılanı 2 olan `kuvvet(sayi, us)` fonksiyonunun ilk satırı.","a":"def kuvvet(sayi, us=2):","alt":[],"rx":[]},{"id":"fn1-2.06","c":"fn1-2","t":"s","q":"`def f(*args)` içinde `args` nedir?","a":"Verilen tüm konumsal argümanların tuple'ı","o":["Liste","Sözlük","Sadece ilk argüman"]},{"id":"fn1-2.07","c":"fn1-2","t":"s","q":"`def f(**kwargs)` içinde `kwargs` nedir?","a":"İsimli argümanların sözlüğü","o":["Tuple","Liste","Sadece ilk isimli argüman"]},{"id":"fn1-2.08","c":"fn1-2","t":"y","q":"`kwargs`'taki her anahtar ve değeri gezen for satırı (`anahtar`, `deger`).","a":"for anahtar, deger in kwargs.items():","alt":[],"rx":[]},{"id":"fn1-2.09","c":"fn1-2","t":"k","q":"Varsayılan argümanlarda hangi tuzak var?","a":"Varsayılan değer bir kez oluşturulur: `def f(x=[])` her çağrıda aynı listeyi paylaşır. Değiştirilebilir varsayılan yerine `None` kullan."},{"id":"fn1-3.01","c":"fn1-3","t":"y","q":"İki sayıyı çarpan lambda'yı `carp` değişkenine ata.","a":"carp = lambda x, y: x * y","alt":[],"rx":[{"p":"^carp ?= ?lambda (\\w+), ?(\\w+): ?\\1 ?\\* ?\\2$","f":""}]},{"id":"fn1-3.02","c":"fn1-3","t":"y","q":"`sayilar`'ın karelerini map ve lambda ile liste olarak al.","a":"list(map(lambda x: x ** 2, sayilar))","alt":["list(map(lambda x: x * x, sayilar))"],"rx":[]},{"id":"fn1-3.03","c":"fn1-3","t":"y","q":"`kelimeler`'den 6 harften uzun olanları filter ve lambda ile liste olarak al.","a":"list(filter(lambda k: len(k) > 6, kelimeler))","alt":[],"rx":[{"p":"^list\\(filter\\(lambda (\\w+): ?len\\(\\1\\) ?> ?6, ?kelimeler\\)\\)$","f":""}]},{"id":"fn1-3.04","c":"fn1-3","t":"s","q":"`reduce` nereden gelir, ne yapar?","a":"functools'tan; listeyi tek değere indirger (ör. hepsini çarpar)","o":["Yerleşiktir; listeyi kısaltır","itertools'tan; tekrarları siler","math'ten; ortalama alır"]},{"id":"fn1-3.05","c":"fn1-3","t":"k","q":"try/except yapısı?","a":"`try:` içinde hata verebilecek kod, `except ValueError:` içinde o hata olursa ne yapılacağı. Sadece beklediğin hata türünü yakala."},{"id":"fn1-3.06","c":"fn1-3","t":"y","q":"\"x negatif olamaz\" mesajıyla ValueError fırlat (sadece raise satırı).","a":"raise ValueError(\"x negatif olamaz\")","alt":[],"rx":[]},{"id":"fn1-3.07","c":"fn1-3","t":"s","q":"`int(\"abc\")` hangi hatayı verir?","a":"ValueError","o":["TypeError","KeyError","IndexError"],"n":"Tip doğru (str) ama değer uygun değil → ValueError; yanlış tip → TypeError."},{"id":"tb1-1.01","c":"tb1-1","t":"s","q":"Iterable ile iterator farkı?","a":"Iterable'dan iter() ile iterator üretilir; iterator next() ile sıradaki değeri verir","o":["İkisi aynı","Iterator'dan iterable üretilir","Iterable next() ile ilerler"]},{"id":"tb1-1.02","c":"tb1-1","t":"y","q":"`kelime = \"kod\"` için bir iterator oluştur, `it`'e ata.","a":"it = iter(kelime)","alt":[],"rx":[]},{"id":"tb1-1.03","c":"tb1-1","t":"y","q":"`it` iterator'ından sıradaki değeri al.","a":"next(it)","alt":[],"rx":[]},{"id":"tb1-1.04","c":"tb1-1","t":"s","q":"Değerler bitince `next()` ne yapar?","a":"StopIteration hatası fırlatır","o":["None döner","Başa döner","Son değeri tekrarlar"]},{"id":"tb1-1.05","c":"tb1-1","t":"y","q":"`adlar`'ı 1'den başlayan sıra numarasıyla saran fonksiyon çağrısı.","a":"enumerate(adlar, start=1)","alt":["enumerate(adlar, 1)"],"rx":[]},{"id":"tb1-1.06","c":"tb1-1","t":"y","q":"`adlar` ve `yaslar`'ı eşleştirip sözlüğe çevir.","a":"dict(zip(adlar, yaslar))","alt":[],"rx":[]},{"id":"tb1-1.07","c":"tb1-1","t":"k","q":"`zip(*eslesmis)` ne yapar?","a":"Yıldız (*) zip'lenmiş çiftleri açar: eşleşmiş listeyi yeniden ayrı demetlere böler (\"unzip\")."},{"id":"tb1-1.08","c":"tb1-1","t":"k","q":"Büyük bir CSV'yi belleğe sığdırmadan nasıl işlersin?","a":"`for parca in pd.read_csv(\"dosya.csv\", chunksize=1000):` — her turda 1000 satırlık bir DataFrame gelir, sonuçları biriktirirsin."},{"id":"tb1-2.01","c":"tb1-2","t":"y","q":"0–9 arasındaki sayıların karelerini list comprehension ile oluştur.","a":"[x ** 2 for x in range(10)]","alt":["[x * x for x in range(10)]"],"rx":[]},{"id":"tb1-2.02","c":"tb1-2","t":"y","q":"`sayilar`'dan sadece çiftleri list comprehension ile al.","a":"[x for x in sayilar if x % 2 == 0]","alt":[],"rx":[]},{"id":"tb1-2.03","c":"tb1-2","t":"y","q":"`sayilar`'daki çiftlere \"cift\", diğerlerine \"tek\" yazan comprehension.","a":"[\"cift\" if x % 2 == 0 else \"tek\" for x in sayilar]","alt":[],"rx":[]},{"id":"tb1-2.04","c":"tb1-2","t":"y","q":"`adlar`'dan {ad: uzunluk} sözlüğünü dict comprehension ile kur.","a":"{ad: len(ad) for ad in adlar}","alt":[],"rx":[]},{"id":"tb1-2.05","c":"tb1-2","t":"s","q":"`[x for ...]` ile `(x for ...)` farkı?","a":"Köşeli liste üretir (hepsi bellekte); parantezli generator üretir (değerler istendikçe)","o":["Parantezli tuple üretir","Fark yok","Köşeli parantez daha yavaş"]},{"id":"tb1-2.06","c":"tb1-2","t":"k","q":"Generator fonksiyonu nedir?","a":"`return` yerine `yield` kullanan fonksiyon: çağrılınca generator döner, her `next()`'te bir sonraki `yield`'a kadar çalışır. Büyük ya da sonsuz veride bellek dostu."},{"id":"tb1-2.07","c":"tb1-2","t":"s","q":"Generator ne zaman tercih edilir?","a":"Çok büyük ya da sonsuz dizilerde, değerleri bellekte tutmadan tek tek işlerken","o":["Değerleri birçok kez gezmek gerektiğinde","İndeksle erişim gerektiğinde","Hiçbir zaman"]},{"id":"tb1-2.08","c":"tb1-2","t":"y","q":"3x3'lük sıfır matrisini iç içe comprehension ile oluştur.","a":"[[0 for sutun in range(3)] for satir in range(3)]","alt":["[[0 for _ in range(3)] for _ in range(3)]","[[0] * 3 for _ in range(3)]"],"rx":[]},{"id":"tb1-3.01","c":"tb1-3","t":"k","q":"İki listeden kayıt listesi (her satır bir sözlük) nasıl kurulur?","a":"`[dict(zip(basliklar, satir)) for satir in satirlar]` → pandas'a `pd.DataFrame(liste)` ile verilir."},{"id":"tb1-3.02","c":"tb1-3","t":"k","q":"Dosyayı satır satır okuyan generator?","a":"`def oku(yol):` → `with open(yol) as f:` → `for satir in f: yield satir`. Dosya ne kadar büyük olursa olsun bellek az kullanılır."},{"id":"tb1-3.03","c":"tb1-3","t":"s","q":"`with open(...) as f:` kullanmanın faydası?","a":"Blok bitince dosya kendiliğinden kapanır (hata olsa bile)","o":["Dosyayı hızlandırır","Dosyayı kilitler","Dosyayı belleğe tamamen yükler"]},{"id":"tb1-3.04","c":"tb1-3","t":"k","q":"chunksize ile sayma/toplama deseni?","a":"Boş sözlük ya da sayaç başlat → her parçada güncelle → döngü bitince sonucu kullan. Toplamı tek seferde değil, parça parça biriktirirsin."},{"id":"tst1-1.01","c":"tst1-1","t":"k","q":"Test neden yazılır?","a":"Kodun beklendiği gibi çalıştığını kanıtlamak, değişiklik yapınca bozulan yeri hemen yakalamak (regresyon) ve kodun nasıl kullanılacağını belgelemek."},{"id":"tst1-1.02","c":"tst1-1","t":"s","q":"pytest hangi dosya ve fonksiyonları test olarak bulur?","a":"`test_` ile başlayan dosyalardaki `test_` ile başlayan fonksiyonları","o":["Tüm .py dosyalarındaki tüm fonksiyonları","Sadece `tests` klasöründekileri","`@test` ile işaretlenenleri"]},{"id":"tst1-1.03","c":"tst1-1","t":"y","q":"`toplam(2, 3)`'ün 5 olduğunu doğrulayan satır.","a":"assert toplam(2, 3) == 5","alt":[],"rx":[]},{"id":"tst1-1.04","c":"tst1-1","t":"y","q":"`test_hesap.py` dosyasındaki testleri çalıştır.","a":"pytest test_hesap.py","alt":["python -m pytest test_hesap.py","python3 -m pytest test_hesap.py"],"rx":[]},{"id":"tst1-1.05","c":"tst1-1","t":"y","q":"Sadece adında \"indirim\" geçen testleri çalıştır.","a":"pytest -k \"indirim\"","alt":["pytest -k indirim"],"rx":[]},{"id":"tst1-1.06","c":"tst1-1","t":"s","q":"`pytest -x` ne yapar?","a":"İlk başarısız testte durur","o":["Testleri paralel çalıştırır","Ayrıntılı çıktı verir","Atlanan testleri gösterir"]},{"id":"tst1-1.07","c":"tst1-1","t":"k","q":"`@pytest.mark.skip`, `skipif` ve `xfail` ne işe yarar?","a":"skip: testi atla · skipif(koşul, reason=...): koşul doğruysa atla · xfail: \"başarısız olması bekleniyor\" diye işaretle (bilinen hata)."},{"id":"tst1-2.01","c":"tst1-2","t":"k","q":"Fixture nedir?","a":"Testlerin ihtiyaç duyduğu hazırlığı (veri, bağlantı, geçici dosya) üreten fonksiyon. Test, fixture'ın adını parametre olarak ister, pytest gerisini halleder."},{"id":"tst1-2.02","c":"tst1-2","t":"y","q":"Fixture tanımlayan dekoratör.","a":"@pytest.fixture","alt":["@pytest.fixture()"],"rx":[]},{"id":"tst1-2.03","c":"tst1-2","t":"s","q":"Fixture'da `yield` neden kullanılır?","a":"yield'dan önce hazırlık (setup), sonra temizlik (teardown) yapılır","o":["Fixture'ı hızlandırır","Birden çok değer döndürmek için","Zorunludur, return çalışmaz"]},{"id":"tst1-2.04","c":"tst1-2","t":"k","q":"Fixture zincirleme nedir?","a":"Bir fixture başka bir fixture'ı parametre olarak isteyebilir: `def temiz_veri(ham_veri): ...`. pytest sırayı kendisi çözer."},{"id":"tst1-2.05","c":"tst1-2","t":"s","q":"`@pytest.fixture(autouse=True)` ne yapar?","a":"Testler istemese de fixture her testte otomatik çalışır","o":["Fixture'ı sadece bir kez çalıştırır","Hataları yok sayar","Fixture'ı kapatır"]},{"id":"tst1-2.06","c":"tst1-2","t":"y","q":"Bir işlemin ZeroDivisionError verdiğini test eden `with` satırı.","a":"with pytest.raises(ZeroDivisionError):","alt":[],"rx":[]},{"id":"tst1-3.01","c":"tst1-3","t":"s","q":"Unit test neyi test eder?","a":"Tek bir fonksiyon ya da sınıf gibi en küçük birimi, tek başına","o":["Tüm sistemi uçtan uca","Birden çok servisin birlikte çalışmasını","Performansı"]},{"id":"tst1-3.02","c":"tst1-3","t":"k","q":"Integration (entegrasyon) testi nedir?","a":"Birden çok parçanın birlikte doğru çalıştığını test eder: veri okuma + temizleme + kaydetme gibi."},{"id":"tst1-3.03","c":"tst1-3","t":"k","q":"Functional / uçtan uca test nedir?","a":"Sistemi kullanıcı gözüyle baştan sona test eder: \"dosya verince doğru rapor çıkıyor mu?\""},{"id":"tst1-3.04","c":"tst1-3","t":"k","q":"İyi bir test vakası nasıl kurulur?","a":"Hazırla (girdi) → Çalıştır (fonksiyonu çağır) → Doğrula (assert). Normal durum, sınır değer ve hatalı girdi için ayrı vakalar."},{"id":"tst1-3.05","c":"tst1-3","t":"s","q":"Performans testinde ne ölçülür?","a":"Kodun ne kadar sürede çalıştığı (ör. pytest-benchmark)","o":["Kaç satır kod olduğu","Test sayısı","Sadece bellek"]},{"id":"tst1-4.01","c":"tst1-4","t":"k","q":"unittest'te test yapısı?","a":"`class TestHesap(unittest.TestCase):` içinde `test_` ile başlayan metotlar; doğrulama `self.assertEqual(a, b)` gibi metotlarla."},{"id":"tst1-4.02","c":"tst1-4","t":"y","q":"unittest'te `sonuc`'un 10'a eşit olduğunu doğrula.","a":"self.assertEqual(sonuc, 10)","alt":["self.assertEqual(10, sonuc)"],"rx":[]},{"id":"tst1-4.03","c":"tst1-4","t":"y","q":"`test_hesap.py`'deki unittest testlerini komut satırından çalıştır.","a":"python -m unittest test_hesap.py","alt":["python3 -m unittest test_hesap.py","python -m unittest test_hesap"],"rx":[]},{"id":"tst1-4.04","c":"tst1-4","t":"s","q":"unittest'te her testten önce çalışan hazırlık metodu?","a":"setUp","o":["before","init","prepare"],"n":"Sonrası için tearDown."},{"id":"tst1-4.05","c":"tst1-4","t":"y","q":"unittest'te bir işlemin ZeroDivisionError verdiğini test eden `with` satırı.","a":"with self.assertRaises(ZeroDivisionError):","alt":[],"rx":[]},{"id":"tst1-4.06","c":"tst1-4","t":"s","q":"pytest ile unittest arasındaki pratik fark?","a":"pytest düz `assert` ve fonksiyonlarla çalışır; unittest sınıf ve assert metotları ister","o":["unittest daha yeni","pytest unittest testlerini çalıştıramaz","unittest ayrıca kurulum ister"]},{"id":"ker1-1.01","c":"ker1-1","t":"k","q":"Derin öğrenme ne zaman iyi bir seçimdir?","a":"Yapılandırılmamış veri (görüntü, ses, metin) varsa, özellik çıkarmak zorsa ve çok veri varsa. Küçük tablo verisinde çoğu zaman klasik ML yeter."},{"id":"ker1-1.02","c":"ker1-1","t":"k","q":"Bir nöron ne yapar?","a":"Girdileri ağırlıklarla çarpıp toplar, bias ekler, aktivasyondan geçirir: `aktivasyon(w·x + b)`."},{"id":"ker1-1.03","c":"ker1-1","t":"y","q":"Keras'ta boş bir Sequential model oluştur.","a":"model = Sequential()","alt":["model = keras.Sequential()","model = tf.keras.Sequential()"],"rx":[]},{"id":"ker1-1.04","c":"ker1-1","t":"y","q":"Modele 2 girdili, 10 nöronlu, relu aktivasyonlu ilk Dense katmanı ekle.","a":"model.add(Dense(10, input_shape=(2,), activation=\"relu\"))","alt":["model.add(Dense(10, activation=\"relu\", input_shape=(2,)))"],"rx":[]},{"id":"ker1-1.05","c":"ker1-1","t":"s","q":"2 girdi → Dense(10) katmanında kaç parametre var?","a":"30 (2×10 ağırlık + 10 bias)","o":["20","12","10"]},{"id":"ker1-1.06","c":"ker1-1","t":"y","q":"Regresyon modelini adam optimizer ve mse kaybıyla derle.","a":"model.compile(optimizer=\"adam\", loss=\"mse\")","alt":["model.compile(loss=\"mse\", optimizer=\"adam\")"],"rx":[]},{"id":"ker1-1.07","c":"ker1-1","t":"y","q":"Modeli `X`, `y` ile 30 epoch eğit.","a":"model.fit(X, y, epochs=30)","alt":[],"rx":[]},{"id":"ker1-1.08","c":"ker1-1","t":"s","q":"Regresyonda (sürekli değer tahmini) çıkış katmanı nasıl olur?","a":"Dense(1), aktivasyonsuz (linear)","o":["Dense(1, activation=\"sigmoid\")","Dense(2, activation=\"softmax\")","Dense(10, activation=\"relu\")"]},{"id":"ker1-1.09","c":"ker1-1","t":"k","q":"`summary`, `evaluate`, `predict` ne yapar?","a":"summary: katmanlar ve parametre sayıları · evaluate(X_test, y_test): test kaybı ve metrikler · predict(X): tahminler."},{"id":"ker1-2a.01","c":"ker1-2a","t":"s","q":"İkili sınıflandırmada çıkış katmanı ve kayıp?","a":"Dense(1, sigmoid) + binary_crossentropy","o":["Dense(2, relu) + mse","Dense(1, softmax) + categorical_crossentropy","Dense(1) + mae"]},{"id":"ker1-2a.02","c":"ker1-2a","t":"s","q":"4 sınıflı (tek etiketli) sınıflandırmada?","a":"Dense(4, softmax) + categorical_crossentropy","o":["Dense(4, sigmoid) + mse","Dense(1, softmax) + mse","Dense(4, relu) + mae"]},{"id":"ker1-2a.03","c":"ker1-2a","t":"k","q":"Sigmoid ile softmax farkı?","a":"Sigmoid her çıkışı bağımsız olarak 0–1 arasına sıkıştırır. Softmax çıkışları toplamı 1 olan olasılıklara çevirir: sınıflar birbirini dışlar."},{"id":"ker1-2a.04","c":"ker1-2a","t":"y","q":"`y` etiketlerini one-hot (kategorik) hale getir.","a":"to_categorical(y)","alt":["keras.utils.to_categorical(y)","tf.keras.utils.to_categorical(y)"],"rx":[]},{"id":"ker1-2a.05","c":"ker1-2a","t":"y","q":"`tahminler` (softmax çıktıları) içinden her satırın en olası sınıf indeksini al.","a":"np.argmax(tahminler, axis=1)","alt":["tahminler.argmax(axis=1)"],"rx":[]},{"id":"ker1-2a.06","c":"ker1-2a","t":"s","q":"Çok etiketli (bir örnek birden çok sınıfa ait olabilir) problemde çıkış?","a":"Sınıf sayısı kadar nöron, sigmoid + binary_crossentropy","o":["Tek nöron, softmax","Sınıf sayısı kadar nöron, softmax + categorical_crossentropy","İki nöron, relu"]},{"id":"ker1-2a.07","c":"ker1-2a","t":"y","q":"adam + binary_crossentropy ile derlerken doğruluk metriğini de izle.","a":"model.compile(optimizer=\"adam\", loss=\"binary_crossentropy\", metrics=[\"accuracy\"])","alt":[],"rx":[]},{"id":"ker1-2a.08","c":"ker1-2a","t":"k","q":"Kategori adlarını sayıya çevirmek (pandas)?","a":"`df[\"etiket\"] = pd.Categorical(df[\"etiket\"])` → `df[\"etiket\"] = df[\"etiket\"].cat.codes` ile her sınıf 0, 1, 2… olur; sonra to_categorical."},{"id":"ker1-2b.01","c":"ker1-2b","t":"k","q":"Callback nedir?","a":"Eğitimin belirli anlarında (her epoch sonu gibi) çalışan fonksiyon: metrikleri kaydetmek, erken durdurmak, modeli kaydetmek için."},{"id":"ker1-2b.02","c":"ker1-2b","t":"y","q":"fit'in döndürdüğü `h` içinden doğrulama kaybı listesini al.","a":"h.history[\"val_loss\"]","alt":[],"rx":[]},{"id":"ker1-2b.03","c":"ker1-2b","t":"y","q":"val_loss 5 epoch iyileşmezse eğitimi durduran callback'i oluştur.","a":"EarlyStopping(monitor=\"val_loss\", patience=5)","alt":["EarlyStopping(patience=5, monitor=\"val_loss\")"],"rx":[]},{"id":"ker1-2b.04","c":"ker1-2b","t":"y","q":"Sadece en iyi modeli \"en_iyi.keras\" dosyasına kaydeden callback.","a":"ModelCheckpoint(\"en_iyi.keras\", save_best_only=True)","alt":["ModelCheckpoint(\"en_iyi.keras\", monitor=\"val_loss\", save_best_only=True)"],"rx":[]},{"id":"ker1-2b.05","c":"ker1-2b","t":"y","q":"`X`, `y` ile, verinin %20'si doğrulama olacak şekilde, `erken` ve `kayit` callback'leriyle eğit.","a":"model.fit(X, y, validation_split=0.2, callbacks=[erken, kayit])","alt":["model.fit(X, y, callbacks=[erken, kayit], validation_split=0.2)"],"rx":[]},{"id":"ker1-2b.06","c":"ker1-2b","t":"s","q":"`restore_best_weights=True` ne yapar?","a":"Eğitim bitince ağırlıkları en iyi val_loss'lu epoch'a döndürür","o":["Modeli diske kaydeder","Eğitimi baştan başlatır","Öğrenme oranını düşürür"]},{"id":"ker1-3.01","c":"ker1-3","t":"s","q":"Eğitim kaybı düşerken doğrulama kaybı yükseliyorsa?","a":"Aşırı öğrenme (overfitting)","o":["Yetersiz öğrenme (underfitting)","Öğrenme oranı çok küçük","Model mükemmel"]},{"id":"ker1-3.02","c":"ker1-3","t":"k","q":"Öğrenme eğrisinden \"daha fazla veri işe yarar mı?\" nasıl anlaşılır?","a":"Eğitim boyutu arttıkça doğrulama skoru hâlâ yükseliyorsa evet; düzleşmişse daha fazla veri az katkı verir."},{"id":"ker1-3.03","c":"ker1-3","t":"k","q":"Aktivasyon fonksiyonlarının farkı?","a":"relu: hızlı, gizli katmanlarda varsayılan · leaky_relu: negatifte küçük eğim, \"ölü nöron\"u azaltır · tanh: -1..1 · sigmoid: 0..1, derin ağlarda gradyanı söndürebilir."},{"id":"ker1-3.04","c":"ker1-3","t":"s","q":"Batch size küçüldükçe ne olur?","a":"Ağırlıklar daha sık ve daha gürültülü güncellenir; epoch başına daha yavaş ama genelleme bazen iyileşir","o":["Eğitim her zaman hızlanır","Model daha az parametre öğrenir","Hiçbir şey değişmez"]},{"id":"ker1-3.05","c":"ker1-3","t":"y","q":"Modele batch normalization katmanı ekle.","a":"model.add(BatchNormalization())","alt":["model.add(layers.BatchNormalization())"],"rx":[]},{"id":"ker1-3.06","c":"ker1-3","t":"k","q":"Batch normalization ne sağlar?","a":"Katman girdilerini her batch'te normalize eder: eğitim daha hızlı ve kararlı yakınsar, daha yüksek öğrenme oranlarına dayanır."},{"id":"ker1-3.07","c":"ker1-3","t":"k","q":"Keras modelinde sklearn ile hiperparametre araması nasıl yapılır?","a":"Model kuran fonksiyonu `KerasClassifier` ile sar → `RandomizedSearchCV(model, param_dist, cv=3)` → optimizer, aktivasyon, batch_size, epochs, nöron sayısı denenir."},{"id":"ker1-3.08","c":"ker1-3","t":"s","q":"`cross_val_score` neden tek bir bölmeden daha güvenilir?","a":"Birden çok bölmenin ortalamasıdır; şanslı ya da şanssız tek bölmenin etkisi azalır","o":["Daha hızlıdır","Daha az veri kullanır","Test verisine gerek bırakmaz"]},{"id":"ker1-4.01","c":"ker1-4","t":"k","q":"Autoencoder nedir?","a":"Girdiyi küçük bir temsile sıkıştırıp (encoder) yeniden girdiye benzetmeye çalışan (decoder) ağ. Gürültü temizleme, boyut azaltma, anomali tespiti için."},{"id":"ker1-4.02","c":"ker1-4","t":"s","q":"Autoencoder'da hedef (y) nedir?","a":"Girdinin kendisi (X)","o":["Sınıf etiketleri","Rastgele gürültü","Bir sonraki örnek"]},{"id":"ker1-4.03","c":"ker1-4","t":"y","q":"28x28 gri görüntüler için 32 filtreli, 3x3 çekirdekli, relu'lu ilk Conv2D katmanı.","a":"Conv2D(32, kernel_size=3, input_shape=(28, 28, 1), activation=\"relu\")","alt":["Conv2D(32, (3, 3), input_shape=(28, 28, 1), activation=\"relu\")","Conv2D(32, kernel_size=3, activation=\"relu\", input_shape=(28, 28, 1))"],"rx":[]},{"id":"ker1-4.04","c":"ker1-4","t":"s","q":"Conv2D'den Dense'e geçmeden önce hangi katman gerekir?","a":"Flatten","o":["Dropout","Embedding","LSTM"]},{"id":"ker1-4.05","c":"ker1-4","t":"k","q":"Önceden eğitilmiş model nasıl kullanılır?","a":"ImageNet'te eğitilmiş ResNet50'yi `weights=\"imagenet\"` ile yüklersin; görüntüyü 224x224'e getirip `preprocess_input` uygular, `decode_predictions` ile sınıf adlarını okursun."},{"id":"ker1-4.06","c":"ker1-4","t":"s","q":"Metin gibi sıralı veride hangi katman türü kullanılır?","a":"LSTM (yinelenen ağ, RNN)","o":["Conv2D","BatchNormalization","Flatten"]},{"id":"ker1-4.07","c":"ker1-4","t":"k","q":"Embedding katmanı ne yapar?","a":"Kelime indekslerini öğrenilebilir yoğun vektörlere çevirir: `Embedding(input_dim=kelime_sayisi, output_dim=8)`. Benzer kelimeler benzer vektörler alır."},{"id":"ker1-4.08","c":"ker1-4","t":"k","q":"\"Sonraki kelimeyi tahmin et\" ağı nasıl kurulur?","a":"Metni Tokenizer ile sayılara çevir → 3 kelimelik dizilerde 4.'yü hedef yap → Embedding → LSTM → Dense(kelime_sayisi, softmax)."},{"id":"skl1-1.01","c":"skl1-1","t":"s","q":"Supervised (denetimli) öğrenmenin özelliği?","a":"Etiketli veriyle öğrenir: her örneğin doğru cevabı (hedef) bilinir","o":["Etiket kullanmaz, grupları kendisi bulur","Ödül/ceza ile öğrenir","Sadece görüntülerle çalışır"]},{"id":"skl1-1.02","c":"skl1-1","t":"k","q":"scikit-learn'ün ortak model arayüzü?","a":"`model = Sinif(parametreler)` → `model.fit(X, y)` → `model.predict(X_yeni)`. Hemen her model aynı üç adımla kullanılır."},{"id":"skl1-1.03","c":"skl1-1","t":"y","q":"6 komşulu bir k-NN sınıflandırıcısı oluştur.","a":"KNeighborsClassifier(n_neighbors=6)","alt":["knn = KNeighborsClassifier(n_neighbors=6)"],"rx":[]},{"id":"skl1-1.04","c":"skl1-1","t":"y","q":"Veriyi %30 test, sınıf oranları korunarak, random_state=42 ile böl.","a":"train_test_split(X, y, test_size=0.3, random_state=42, stratify=y)","alt":["X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42, stratify=y)","train_test_split(X, y, test_size=0.3, stratify=y, random_state=42)"],"rx":[]},{"id":"skl1-1.05","c":"skl1-1","t":"y","q":"Eğitilmiş `knn` modelinin test doğruluğunu hesapla.","a":"knn.score(X_test, y_test)","alt":[],"rx":[]},{"id":"skl1-1.06","c":"skl1-1","t":"s","q":"k-NN'de k çok küçükse ne olur?","a":"Model karmaşıklaşır, aşırı öğrenme riski artar","o":["Model basitleşir, yetersiz öğrenir","Hiçbir şey değişmez","Eğitim yavaşlar"]},{"id":"skl1-1.07","c":"skl1-1","t":"k","q":"Model karmaşıklık eğrisi nedir?","a":"Farklı k değerleri için eğitim ve test doğruluğunu çizersin; test doğruluğunun en yüksek olduğu k iyi bir seçimdir."},{"id":"skl1-2.01","c":"skl1-2","t":"y","q":"Tek özellikli `X` dizisini scikit-learn'ün istediği 2B şekle getir.","a":"X.reshape(-1, 1)","alt":["X = X.reshape(-1, 1)"],"rx":[]},{"id":"skl1-2.02","c":"skl1-2","t":"y","q":"Doğrusal regresyon modeli oluştur.","a":"LinearRegression()","alt":["reg = LinearRegression()"],"rx":[]},{"id":"skl1-2.03","c":"skl1-2","t":"s","q":"R² (R-kare) neyi anlatır?","a":"Hedefteki değişkenliğin ne kadarını modelin açıkladığını (1 en iyi)","o":["Ortalama hatanın karekökünü","Doğru tahmin yüzdesini","Özellik sayısını"]},{"id":"skl1-2.04","c":"skl1-2","t":"k","q":"RMSE nedir?","a":"Hataların karelerinin ortalamasının karekökü; hedefle aynı birimdedir (\"ortalama ~3 adet şaşıyor\"). Küçük olan iyidir."},{"id":"skl1-2.05","c":"skl1-2","t":"y","q":"6 katlı, karıştırmalı, random_state=42 bir KFold oluştur.","a":"KFold(n_splits=6, shuffle=True, random_state=42)","alt":["kf = KFold(n_splits=6, shuffle=True, random_state=42)"],"rx":[]},{"id":"skl1-2.06","c":"skl1-2","t":"s","q":"Ridge ile Lasso farkı?","a":"Lasso (L1) bazı katsayıları tam sıfırlar (özellik seçer); Ridge (L2) sadece küçültür","o":["Ridge sınıflandırır, Lasso regresyon yapar","Ridge sıfırlar, Lasso küçültür","Fark yok"]},{"id":"skl1-2.07","c":"skl1-2","t":"s","q":"Regularization'da alpha büyüdükçe ne olur?","a":"Katsayılar daha çok cezalandırılır, model basitleşir","o":["Model karmaşıklaşır","Eğitim verisi artar","Öğrenme oranı yükselir"]},{"id":"skl1-3.01","c":"skl1-3","t":"s","q":"Precision (kesinlik) nedir?","a":"Pozitif dediklerinin ne kadarı gerçekten pozitif: TP / (TP + FP)","o":["Gerçek pozitiflerin ne kadarını yakaladın: TP / (TP + FN)","Tüm doğruların oranı","Negatiflerin oranı"]},{"id":"skl1-3.02","c":"skl1-3","t":"s","q":"Recall (duyarlılık) nedir?","a":"Gerçek pozitiflerin ne kadarını yakaladın: TP / (TP + FN)","o":["TP / (TP + FP)","(TP + TN) / toplam","FP / (FP + TN)"]},{"id":"skl1-3.03","c":"skl1-3","t":"k","q":"Dengesiz sınıflarda accuracy neden yanıltır?","a":"%99'u \"normal\" olan veride her şeye \"normal\" diyen model %99 doğruluk alır ama hiçbir sahtekârlığı yakalamaz. Precision, recall, F1'e bak."},{"id":"skl1-3.04","c":"skl1-3","t":"y","q":"Gerçek ve tahmin edilen etiketlerden karmaşıklık matrisi üret.","a":"confusion_matrix(y_test, y_pred)","alt":[],"rx":[]},{"id":"skl1-3.05","c":"skl1-3","t":"y","q":"Lojistik regresyonda pozitif sınıfın olasılıklarını al.","a":"logreg.predict_proba(X_test)[:, 1]","alt":[],"rx":[]},{"id":"skl1-3.06","c":"skl1-3","t":"k","q":"ROC eğrisi ve AUC nedir?","a":"Farklı eşiklerde doğru pozitif oranını yanlış pozitif oranına karşı çizer. AUC = eğrinin altındaki alan: 0.5 rastgele, 1 mükemmel."},{"id":"skl1-3.07","c":"skl1-3","t":"y","q":"`knn` için n_neighbors 1–49 arası ızgara araması kur (`kf` ile).","a":"GridSearchCV(knn, {\"n_neighbors\": np.arange(1, 50)}, cv=kf)","alt":["GridSearchCV(knn, param_grid={\"n_neighbors\": np.arange(1, 50)}, cv=kf)"],"rx":[]},{"id":"skl1-3.08","c":"skl1-3","t":"s","q":"RandomizedSearchCV'nin GridSearchCV'ye üstünlüğü?","a":"Tüm kombinasyonlar yerine n_iter kadar rastgele kombinasyon dener: geniş uzayda çok daha hızlı","o":["Her zaman daha iyi sonucu bulur","Çapraz doğrulama yapmaz","Sadece sınıflandırmada çalışır"]},{"id":"skl1-4.01","c":"skl1-4","t":"y","q":"`df`'deki kategorik sütunları ilk kategoriyi atarak dummy değişkenlere çevir.","a":"pd.get_dummies(df, drop_first=True)","alt":[],"rx":[]},{"id":"skl1-4.02","c":"skl1-4","t":"s","q":"`drop_first=True` neden?","a":"Bir sütun diğerlerinden çıkarılabildiği için gereksizdir (çoklu doğrusallık)","o":["Veri boyutunu iki katına çıkarmak için","Eksik değerleri silmek için","Sıralamayı korumak için"]},{"id":"skl1-4.03","c":"skl1-4","t":"y","q":"Eksik değerleri sütun ortalamasıyla dolduran bir imputer oluştur.","a":"SimpleImputer(strategy=\"mean\")","alt":["SimpleImputer()"],"rx":[]},{"id":"skl1-4.04","c":"skl1-4","t":"y","q":"Imputer, StandardScaler ve k-NN'den oluşan pipeline'ı yaz.","a":"Pipeline([(\"imputer\", SimpleImputer()), (\"scaler\", StandardScaler()), (\"knn\", KNeighborsClassifier())])","alt":[],"rx":[{"p":"^Pipeline\\(\\[\\([\"']\\w+[\"'], ?SimpleImputer\\(.*?\\)\\), ?\\([\"']\\w+[\"'], ?StandardScaler\\(\\)\\), ?\\([\"']\\w+[\"'], ?KNeighborsClassifier\\(.*?\\)\\)\\]\\)$","f":""}]},{"id":"skl1-4.05","c":"skl1-4","t":"s","q":"Ölçekleme (scaling) neden önemli?","a":"Uzaklık temelli modeller (k-NN gibi) büyük ölçekli özelliklere aşırı ağırlık verir","o":["Veriyi hızlıca küçültür","Eksik değerleri doldurur","Sınıf dengesizliğini düzeltir"]},{"id":"skl1-4.06","c":"skl1-4","t":"k","q":"Ölçekleyiciyi neden pipeline içinde kullanırsın?","a":"Çapraz doğrulamada her katta sadece eğitim kısmına fit edilir; test verisinin bilgisi eğitime sızmaz (data leakage)."},{"id":"skl1-4.07","c":"skl1-4","t":"k","q":"Birden çok modeli nasıl karşılaştırırsın?","a":"Modelleri bir sözlüğe koy → her biri için aynı KFold ile `cross_val_score` → sonuçları kutu grafiğiyle (boxplot) karşılaştır → en iyisini test setinde dene."}]}</script>
+<script>
+{
+const VERI = JSON.parse(document.getElementById('veri').textContent);
+const KARTLAR = VERI.kartlar, PLAN = VERI.plan;
+const BOLUM = {}, KURS = {};
+PLAN.kurslar.forEach((k, ki) => { KURS[k.id] = k; k.bolumler.forEach((b, i) => { BOLUM[b[0]] = {id: b[0], ad: b[1], durum: b[2], dk: b[3], kurs: k, sira: ki * 100 + i}; }); });
+const TRK = PLAN.trackler;
+const ARALIK = [0, 1, 2, 4, 7, 15, 30, 60];
+const ETIKET = ['Yeni', '1 gün', '2 gün', '4 gün', '1 hafta', '2 hafta', '1 ay', '2 ay'];
+const ANAHTAR = 'tekrar-kampi-v1';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const gunNo = (d = new Date()) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+const tarihNo = s => { const [y, m, g] = s.split('-').map(Number); return Math.floor(Date.UTC(y, m - 1, g) / 864e5); };
+const noTarih = n => { const d = new Date(n * 864e5); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); };
+const AYLAR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const kisaTarih = s => { const [, m, g] = s.split('-').map(Number); return g + ' ' + AYLAR[m - 1]; };
+
+function bosDurum() { return {v: 1, cards: {}, ch: {}, wk: {}, log: {}, my: [], set: {yeni: 15, oturum: 40, t: 0}, up: 0}; }
+let S = bosDurum();
+try { const y = JSON.parse(localStorage.getItem(ANAHTAR)); if (y && y.cards) S = Object.assign(bosDurum(), y); } catch (e) {}
+
+/* ---------- kalıcılık: bulut (db) varsa onu, yoksa bu tarayıcıyı kullan ---------- */
+let db = null, uid = null, bulutHazir = false, kirli = false, yaziyor = false, bekleyen = false, zam = null;
+function senk(durum) {
+  const t = {yerel: 'Bu cihazda kayıtlı', bulut: 'Bulutta kayıtlı', yaziliyor: 'Kaydediliyor…', yavas: 'Buluta ulaşılamıyor; bu cihazda kayıtlı', hata: 'Bulut kaydı başarısız; bu cihazda kayıtlı', dolu: 'Bulut kotası dolu; bu cihazda kayıtlı'}[durum];
+  $('senk').textContent = t;
+}
+function yerelYaz() { try { localStorage.setItem(ANAHTAR, JSON.stringify(S)); } catch (e) {} }
+function kaydet() {
+  S.up = Date.now(); yerelYaz(); kirli = true;
+  clearTimeout(zam); zam = setTimeout(bulutaYaz, 1500);
+}
+async function bulutaYaz() {
+  if (!bulutHazir || !db || !kirli) return;
+  if (yaziyor) { bekleyen = true; return; }
+  yaziyor = true; kirli = false; senk('yaziliyor');
+  try { await db.collection('data/users/' + uid).doc('durum').set(JSON.parse(JSON.stringify(S))); senk('bulut'); }
+  catch (e) { kirli = true; senk(e && e.code === 'quota_exceeded' ? 'dolu' : 'hata'); }
+  yaziyor = false;
+  if (bekleyen) { bekleyen = false; bulutaYaz(); }
+}
+function birlestir(a, b) {
+  if (!b || typeof b !== 'object' || !b.cards) return a;
+  const s = bosDurum();
+  s.cards = Object.assign({}, a.cards);
+  for (const [k, v] of Object.entries(b.cards || {})) if (!s.cards[k] || (v.t || 0) > (s.cards[k].t || 0)) s.cards[k] = v;
+  for (const alan of ['ch', 'wk']) {
+    s[alan] = Object.assign({}, a[alan]);
+    for (const [k, v] of Object.entries(b[alan] || {})) if (!s[alan][k] || (v[1] || 0) > (s[alan][k][1] || 0)) s[alan][k] = v;
+  }
+  s.log = Object.assign({}, a.log);
+  for (const [k, v] of Object.entries(b.log || {})) s.log[k] = Math.max(s.log[k] || 0, v);
+  const my = {};
+  for (const x of [...(a.my || []), ...(b.my || [])]) if (!my[x.id] || (x.ts || 0) > (my[x.id].ts || 0)) my[x.id] = x;
+  s.my = Object.values(my);
+  s.set = ((b.set && b.set.t) || 0) > ((a.set && a.set.t) || 0) ? b.set : a.set;
+  s.up = Math.max(a.up || 0, b.up || 0);
+  return s;
+}
+async function bulutBaslat() {
+  if (!(window.claude && typeof window.claude.use === 'function')) return;
+  let d, u;
+  try { [d, u] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); } catch (e) { return; }
+  if (!d || !u) return;
+  let id = null;
+  try { id = await u.id(); } catch (e) { id = null; }
+  if (!id) return;
+  db = d; uid = id;
+  const yerelUp = S.up || 0;
+  let sonUzak = '';
+  const zaman = setTimeout(() => { if (!bulutHazir) senk('yavas'); }, 10000);
+  db.collection('data/users/' + uid).doc('durum').onSnapshot(snap => {
+    const meta = snap.metadata || {};
+    if (meta.hasPendingWrites) return;
+    let uzakUp = 0;
+    if (snap.exists) {
+      const veri = snap.data(), ham = JSON.stringify(veri);
+      uzakUp = veri.up || 0;
+      if (ham !== sonUzak) {
+        sonUzak = ham;
+        S = birlestir(S, veri); yerelYaz();
+        if (!O || O.toplam === 0) { O = null; hepsiniCiz(); } else arkaPlaniCiz();
+      }
+    }
+    if (!meta.fromCache && !bulutHazir) {
+      clearTimeout(zaman); bulutHazir = true; senk('bulut');
+      if (kirli || yerelUp > uzakUp) { kirli = true; bulutaYaz(); }
+    }
+  }, err => { clearTimeout(zaman); senk(err && err.code === 'quota_exceeded' ? 'dolu' : 'hata'); });
+}
+
+/* ---------- bölüm ve kart yardımcıları ---------- */
+function bolumAcik(id) {
+  if (id === 'benim') return true;
+  const o = S.ch[id];
+  if (o) return o[0] === 1;
+  return BOLUM[id] ? BOLUM[id].durum === 'bitti' : false;
+}
+function tumKartlar() {
+  return KARTLAR.concat(S.my.filter(k => !k.del).map(k => ({id: k.id, c: k.c, t: 'k', q: k.q, a: k.a, benim: true})));
+}
+const bugun = () => gunNo();
+function yeniBugunSayisi() { const g = bugun(); return Object.values(S.cards).filter(s => s.f === g).length; }
+function vadeliler() {
+  const g = bugun();
+  return tumKartlar().filter(k => bolumAcik(k.c) && S.cards[k.id] && S.cards[k.id].d <= g)
+    .sort((a, b) => S.cards[a.id].d - S.cards[b.id].d || S.cards[a.id].b - S.cards[b.id].b);
+}
+function yeniAdaylar() {
+  const gruplar = {};
+  for (const k of tumKartlar()) {
+    if (!bolumAcik(k.c) || S.cards[k.id]) continue;
+    const kurs = BOLUM[k.c] ? BOLUM[k.c].kurs.id : 'benim';
+    (gruplar[kurs] = gruplar[kurs] || []).push(k);
+  }
+  const listeler = Object.values(gruplar), sonuc = [];
+  for (let i = 0; listeler.some(l => i < l.length); i++) for (const l of listeler) if (i < l.length) sonuc.push(l[i]);
+  return sonuc;
+}
+function karistir(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/* ---------- oturum ---------- */
+let O = null; // {kuyruk, i, mod, etiket, dogru, toplam, tekrarlanan:Set}
+function oturumKur(mod = 'gunluk', bolumId = null) {
+  let liste;
+  if (mod === 'bolum') liste = karistir(tumKartlar().filter(k => k.c === bolumId));
+  else if (mod === 'zayif') liste = karistir(tumKartlar().filter(k => bolumAcik(k.c) && S.cards[k.id] && (S.cards[k.id].l >= 1 && S.cards[k.id].b <= 2))).slice(0, S.set.oturum);
+  else {
+    const v = vadeliler(), kalan = Math.max(0, S.set.yeni - yeniBugunSayisi());
+    const y = yeniAdaylar().slice(0, kalan);
+    liste = [];
+    while (v.length || y.length) { if (v.length) liste.push(v.shift()); if (v.length) liste.push(v.shift()); if (y.length) liste.push(y.shift()); }
+    liste = liste.slice(0, S.set.oturum);
+  }
+  O = {kuyruk: liste, i: 0, mod, bolumId, dogru: 0, toplam: 0, geri: new Set(), cevap: null};
+  kartCiz();
+}
+function puanla(kart, not) {
+  const g = bugun();
+  const st = S.cards[kart.id] ? Object.assign({}, S.cards[kart.id]) : {b: 0, d: g, n: 0, l: 0, f: g};
+  st.n++; st.t = Date.now();
+  if (not === 0) { st.l++; st.b = 1; st.d = g; }
+  else if (not === 1) { st.b = Math.max(1, st.b); st.d = g + Math.max(1, Math.round(ARALIK[st.b] / 2)); }
+  else if (not === 2) { st.b = Math.min(7, st.b + 1); st.d = g + ARALIK[st.b]; }
+  else { st.b = Math.min(7, st.b + 2); st.d = g + ARALIK[st.b]; }
+  S.cards[kart.id] = st;
+  const tg = noTarih(g); S.log[tg] = (S.log[tg] || 0) + 1;
+  O.toplam++; if (not >= 2) O.dogru++;
+  if (not === 0 && !O.geri.has(kart.id)) { O.geri.add(kart.id); O.kuyruk.push(kart); }
+  O.i++; O.cevap = null; O.siklarId = null;
+  kaydet(); kartCiz(); sayilariCiz(); kutuCiz(); haritaCiz(); isiCiz();
+}
+const kompakt = s => String(s).normalize('NFC').replace(/[“”„″]/g, '"').replace(/[‘’′]/g, "'").replace(/'/g, '"').replace(/\s+/g, '').replace(/;+$/, '');
+function dogruMu(kart, girdi) {
+  const g = girdi.trim(); if (!g) return false;
+  const kg = kompakt(g);
+  if ([kart.a].concat(kart.alt || []).some(x => kompakt(x) === kg)) return true;
+  const tek = g.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
+  return (kart.rx || []).some(r => { try { return new RegExp(r.p, r.f).test(tek); } catch (e) { return false; } });
+}
+function kartEtiketi(k) {
+  if (k.c === 'benim') return {renk: 'var(--muted)', yazi: 'Kendi destem'};
+  const b = BOLUM[k.c];
+  return {renk: 'var(--' + b.kurs.track + ')', yazi: b.kurs.ad + ' · ' + b.ad};
+}
+function notButonlari(oneri) {
+  const g = bugun(), st = O && S.cards[O.kuyruk[O.i].id];
+  const b = st ? st.b : 0;
+  const sure = n => n <= 0 ? 'bugün' : n === 1 ? 'yarın' : n < 7 ? n + ' gün' : n < 30 ? Math.round(n / 7) + ' hafta' : Math.round(n / 30) + ' ay';
+  const ar = [0, Math.max(1, Math.round(ARALIK[Math.max(1, b)] / 2)), ARALIK[Math.min(7, b + 1)], ARALIK[Math.min(7, b + 2)]];
+  const ad = ['Tekrar', 'Zor', 'İyi', 'Kolay'];
+  return '<div class="notlar" role="group" aria-label="Kendini puanla">' + ad.map((a, i) =>
+    `<button type="button" data-not="${i}" class="${oneri === i ? 'oneri' : ''}"><span>${i + 1} · ${a}</span><small>${sure(ar[i])}</small></button>`).join('') + '</div>';
+}
+function kartCiz() {
+  const el = $('kart');
+  if (!O) oturumKur();
+  const k = O.kuyruk[O.i];
+  if (!k) { bitisCiz(); return; }
+  const e = kartEtiketi(k);
+  const turAd = {k: 'Hatırla', y: 'Yaz', s: 'Seç'}[k.t];
+  const mod = O.mod === 'bolum' ? 'Bölüm çalışması' : O.mod === 'zayif' ? 'Zayıf kartlar' : 'Bugünkü tekrar';
+  let govde = `<div class="kart-ust"><span class="etiket"><span class="nokta" style="background:${e.renk}"></span>${esc(e.yazi)}</span><span class="tur">${turAd}</span></div>
+    <div class="kart-ust muted"><span>${mod}</span><span>${O.i + 1} / ${O.kuyruk.length}</span></div>
+    <div class="ilerle"><i style="width:${Math.round(100 * O.i / O.kuyruk.length)}%"></i></div>
+    <p class="soru">${md(k.q)}</p>`;
+  const c = O.cevap;
+  if (k.t === 'k') {
+    govde += c ? `<div class="cevap"><b>Cevap</b>${md(k.a)}</div>` + notButonlari(2) : `<button class="btn-ana" type="button" id="goster">Cevabı göster <kbd>Boşluk</kbd></button>`;
+  } else if (k.t === 's') {
+    if (!O.siklar || O.siklarId !== k.id) { O.siklar = karistir([k.a].concat(k.o)); O.siklarId = k.id; }
+    govde += '<div class="siklar">' + O.siklar.map((s, i) => {
+      let cls = '';
+      if (c) { if (s === k.a) cls = 'dogru'; else if (s === c.secim) cls = 'yanlis'; }
+      return `<button type="button" data-sik="${i}" class="${cls}" ${c ? 'disabled' : ''}><kbd>${i + 1}</kbd><span>${md(s)}</span></button>`;
+    }).join('') + '</div>';
+    if (c) govde += `<div class="sonuc ${c.ok ? 'ok' : 'no'}">${c.ok ? 'Doğru.' : 'Yanlış — doğru cevap yeşil olan.'}</div>` + (k.n ? `<div class="cevap"><b>Not</b>${md(k.n)}</div>` : '') + notButonlari(c.ok ? 2 : 0);
+  } else {
+    govde += `<form class="yaz" id="yazForm"><input id="yazGirdi" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Cevabını yaz" placeholder="Komutu ya da kodu yaz" ${c ? 'disabled' : ''} value="${c ? esc(c.girdi) : ''}"><button class="btn-ana" type="submit" ${c ? 'disabled' : ''}>Kontrol et</button><button type="button" id="bilmiyorum" ${c ? 'disabled' : ''}>Bilmiyorum</button></form>`;
+    if (c) {
+      govde += `<div class="sonuc ${c.ok ? 'ok' : 'no'}">${c.ok ? 'Doğru.' : c.girdi ? 'Tutmadı. Beklenen:' : 'Beklenen cevap:'}</div>
+        <div class="cevap"><b>Cevap</b><code>${esc(k.a)}</code>${(k.alt && k.alt.length) ? `<div class="muted" style="margin-top:6px;font-size:14px">Bunlar da kabul: ${k.alt.map(x => '<code>' + esc(x) + '</code>').join(' ')}</div>` : ''}${k.n ? `<div style="margin-top:6px">${md(k.n)}</div>` : ''}</div>`;
+      if (!c.ok && c.girdi) govde += `<button type="button" id="saydim">Benimki de doğru, doğru say</button>`;
+      govde += notButonlari(c.ok ? 2 : 0);
+    }
+  }
+  el.innerHTML = govde;
+  const gb = $('goster'); if (gb) gb.onclick = () => { O.cevap = {}; kartCiz(); };
+  el.querySelectorAll('[data-sik]').forEach(b => b.onclick = () => { const s = O.siklar[+b.dataset.sik]; O.cevap = {secim: s, ok: s === k.a}; kartCiz(); });
+  const f = $('yazForm');
+  if (f) {
+    f.onsubmit = ev => { ev.preventDefault(); const g = $('yazGirdi').value; O.cevap = {girdi: g, ok: dogruMu(k, g)}; kartCiz(); };
+    $('bilmiyorum').onclick = () => { O.cevap = {girdi: '', ok: false}; kartCiz(); };
+    if (!c) setTimeout(() => { const i = $('yazGirdi'); if (i && document.activeElement !== i && window.matchMedia('(min-width:900px)').matches) i.focus({preventScroll: true}); }, 0);
+  }
+  const sy = $('saydim'); if (sy) sy.onclick = () => { O.cevap.ok = true; kartCiz(); };
+  el.querySelectorAll('[data-not]').forEach(b => b.onclick = () => puanla(k, +b.dataset.not));
+}
+function bitisCiz() {
+  const el = $('kart');
+  const yarin = tumKartlar().filter(k => bolumAcik(k.c) && S.cards[k.id] && S.cards[k.id].d <= bugun() + 1).length;
+  const kilitli = Object.keys(BOLUM).filter(id => !bolumAcik(id)).length;
+  const zayif = tumKartlar().filter(k => bolumAcik(k.c) && S.cards[k.id] && S.cards[k.id].l >= 1 && S.cards[k.id].b <= 2).length;
+  if (O && O.toplam) {
+    const oran = Math.round(100 * O.dogru / O.toplam);
+    el.innerHTML = `<div class="bos"><div class="num">${O.toplam}</div><h2>kart tekrarlandı</h2>
+      <p class="muted">Doğru oranı %${oran} · seri ${seri()} gün · yarın ~${yarin} kart.</p>
+      <div class="satir" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+      ${zayif ? `<button type="button" id="zayifTur">Zayıf kartlarla bir tur (${zayif})</button>` : ''}
+      <button type="button" id="yeniden" class="btn-ana">Tekrar kontrol et</button></div></div>`;
+  } else {
+    el.innerHTML = `<div class="bos"><h2>Bugün sıra boş</h2>
+      <p class="muted" style="max-width:46ch">Vadesi gelen ya da yeni kart yok. ${kilitli ? `DataCamp'te bir bölüm bitirdiysen aşağıdaki haritadan ya da "Bu hafta" listesinden işaretle; kartları sıraya girer.` : 'Bütün bölümler açık: kartların vadesi gelince burada.'}</p>
+      ${zayif ? `<button type="button" id="zayifTur">Zayıf kartlarla bir tur (${zayif})</button>` : ''}</div>`;
+  }
+  const z = $('zayifTur'); if (z) z.onclick = () => oturumKur('zayif');
+  const y = $('yeniden'); if (y) y.onclick = () => oturumKur();
+}
+
+/* ---------- sayılar, kutu, harita, ısı ---------- */
+function seri() {
+  let n = 0, g = bugun();
+  if (!S.log[noTarih(g)]) g--;
+  while (S.log[noTarih(g)]) { n++; g--; }
+  return n;
+}
+function sayilariCiz() {
+  $('sVade').textContent = vadeliler().length;
+  $('sYeni').textContent = Math.min(yeniAdaylar().length, Math.max(0, S.set.yeni - yeniBugunSayisi()));
+  $('sSeri').textContent = seri();
+  const tum = tumKartlar();
+  $('sOgr').textContent = tum.filter(k => S.cards[k.id] && S.cards[k.id].b >= 3).length;
+  $('sOgrEt').textContent = 'öğrenilen / ' + tum.length;
+}
+function kutuCiz() {
+  const sayi = new Array(8).fill(0);
+  for (const k of tumKartlar()) { if (!bolumAcik(k.c)) continue; const st = S.cards[k.id]; sayi[st ? st.b : 0]++; }
+  const enCok = Math.max(1, ...sayi);
+  $('kutu').innerHTML = sayi.map((n, i) => `<div class="bolme"><div class="sutun"><i style="height:${Math.round(100 * n / enCok)}%"></i></div><div class="num">${n}</div><small>${ETIKET[i]}</small></div>`).join('');
+  const acik = Object.keys(BOLUM).filter(bolumAcik).length;
+  $('kutuNot').textContent = `${acik}/${Object.keys(BOLUM).length} bölüm açık · kartlar doğru bildikçe sağa geçer`;
+}
+let acikDetay = null;
+function bolumUstalik(id) {
+  const ks = tumKartlar().filter(k => k.c === id);
+  if (!ks.length) return {yuzde: 0, sayi: 0, zayif: 0, gorulen: 0};
+  let top = 0, zayif = 0, gorulen = 0;
+  for (const k of ks) { const st = S.cards[k.id]; if (st) { gorulen++; top += Math.min(st.b, 5) / 5; if (st.l >= 2 && st.b <= 2) zayif++; } }
+  return {yuzde: Math.round(100 * top / ks.length), sayi: ks.length, zayif, gorulen};
+}
+function haritaCiz() {
+  const trkler = {};
+  PLAN.kurslar.forEach(k => (trkler[k.track] = trkler[k.track] || []).push(k));
+  $('harita').innerHTML = Object.entries(trkler).map(([t, kurslar]) => `<div class="trk"><h3><span class="nokta" style="background:var(--${t})"></span>${esc(TRK[t].ad)}</h3>` +
+    kurslar.map(k => {
+      const parcalar = k.bolumler.map(b => {
+        const u = bolumUstalik(b[0]), acik = bolumAcik(b[0]);
+        return `<button type="button" class="parca ${acik ? '' : 'kilit'}" data-bolum="${b[0]}" aria-expanded="${acikDetay === b[0]}">
+          <span class="bas">${esc(b[1])}</span>
+          ${acik ? `<span class="olcek"><i style="width:${u.yuzde}%"></i></span>` : ''}
+          <span class="alt"><span>${acik ? '%' + u.yuzde : 'kilitli'}</span><span>${u.zayif ? `<span class="zayif">${u.zayif} zayıf</span>` : u.sayi + ' kart'}</span></span></button>`;
+      }).join('');
+      const detay = acikDetay && k.bolumler.some(b => b[0] === acikDetay) ? detayHtml(acikDetay) : '';
+      const bitti = k.bolumler.filter(b => bolumAcik(b[0])).length;
+      return `<div class="kurs"><div class="kurs-ad">${esc(k.ad)}<small>${bitti}/${k.bolumler.length} bölüm · ${k.saat} sa</small></div><div class="parcalar">${parcalar}</div>${detay}</div>`;
+    }).join('') + '</div>').join('');
+  document.querySelectorAll('[data-bolum]').forEach(b => b.onclick = () => { acikDetay = acikDetay === b.dataset.bolum ? null : b.dataset.bolum; haritaCiz(); });
+  const d = document.querySelector('.detay');
+  if (d) {
+    d.querySelector('[data-calis]').onclick = () => { oturumKur('bolum', acikDetay); $('kart').scrollIntoView({behavior: 'smooth', block: 'start'}); };
+    d.querySelector('[data-ac]').onclick = () => bolumIsaretle(acikDetay, !bolumAcik(acikDetay));
+  }
+}
+function detayHtml(id) {
+  const b = BOLUM[id], u = bolumUstalik(id), acik = bolumAcik(id);
+  return `<div class="detay"><strong>${esc(b.kurs.ad)} · ${esc(b.ad)}</strong>
+    <span class="muted">${u.sayi} kart · ${u.gorulen} görüldü · ustalık %${u.yuzde}${u.zayif ? ' · ' + u.zayif + ' zayıf kart' : ''} · DataCamp'te ~${b.dk} dk</span>
+    <div class="eylem"><button type="button" class="btn-ana" data-calis>Bu bölümü şimdi çalış</button>
+    <button type="button" data-ac>${acik ? "DataCamp'te bitmedi olarak işaretle" : "DataCamp'te bitirdim"}</button></div></div>`;
+}
+function bolumIsaretle(id, acik) {
+  S.ch[id] = [acik ? 1 : 0, Date.now()];
+  kaydet();
+  if (O && O.mod === 'gunluk' && O.i >= O.kuyruk.length) O = null;
+  if (!O || O.mod === 'gunluk') { if (!O || O.toplam === 0) oturumKur(); }
+  hepsiniCiz();
+}
+function isiCiz() {
+  const g = bugun(), gunHafta = (new Date().getDay() + 6) % 7;
+  const bas = g - gunHafta - 11 * 7;
+  let html = '', topGun = 0, top = 0;
+  for (let n = bas; n < bas + 84; n++) {
+    const s = S.log[noTarih(n)] || 0;
+    if (s) { topGun++; top += s; }
+    const seviye = n > g ? 'x' : s === 0 ? 0 : s < 15 ? 1 : s < 35 ? 2 : 3;
+    html += n > g ? '<i style="visibility:hidden"></i>' : `<i data-s="${seviye}" title="${kisaTarih(noTarih(n))}: ${s} kart"></i>`;
+  }
+  $('isi').innerHTML = html;
+  $('isiNot').textContent = `${topGun} gün çalıştın · toplam ${top} tekrar`;
+}
+
+/* ---------- bu hafta ---------- */
+let gosterilenHafta = null;
+function buHaftaNo() {
+  const g = bugun(), H = PLAN.haftalar;
+  if (g < tarihNo(H[0].bas)) return 0;
+  for (const h of H) if (g >= tarihNo(h.bas) && g <= tarihNo(h.son)) return h.no;
+  return 12;
+}
+function haftaCiz() {
+  if (gosterilenHafta === null) gosterilenHafta = buHaftaNo();
+  const no = gosterilenHafta, H = PLAN.haftalar, simdi = buHaftaNo();
+  const modAd = {normal: 'Normal mod', hafif: 'Hafif mod', mini: 'Mini mod · finaller', yogun: 'Yoğun mod · tatil', kapanis: 'Kapanış'};
+  const ust = `<div class="hafta-ust"><button type="button" id="hOnce" aria-label="Önceki hafta" ${no <= 0 ? 'disabled' : ''}>‹</button>
+    <div style="text-align:center"><div class="muted" style="font-size:13px">${no <= 11 ? 'Hafta ' + no : 'Mart'}${no === simdi ? ' · bu hafta' : ''}</div><h3>${no <= 11 ? esc(H[no].baslik) : 'Proje dönemi'}</h3></div>
+    <button type="button" id="hSonra" aria-label="Sonraki hafta" ${no >= 12 ? 'disabled' : ''}>›</button></div>`;
+  let govde;
+  if (no <= 11) {
+    const h = H[no], m = PLAN.mini.find(x => x.id === h.mini);
+    const dc = h.dc.map(([id, min]) => { const b = BOLUM[id]; return `<li><label><input type="checkbox" data-dc="${id}" ${bolumAcik(id) ? 'checked' : ''}><span>${esc(b.kurs.ad)} · ${esc(b.ad)} <span class="muted">~${b.dk} dk</span>${min ? '<span class="min">MİNİMUM</span>' : ''}</span></label></li>`; }).join('');
+    const yan = h.yan.map((y, i) => { const key = 'w' + no + ':y' + i; const v = S.wk[key]; return `<li><label><input type="checkbox" data-wk="${key}" ${v && v[0] ? 'checked' : ''}><span>${esc(y)}</span></label></li>`; }).join('');
+    const mk = 'w' + no + ':mini', mv = S.wk[mk];
+    govde = `<div><span class="mod">${modAd[h.mod]}</span> <span class="muted" style="font-size:13px">${kisaTarih(h.bas)} – ${kisaTarih(h.son)}</span></div>
+      <h4>DataCamp</h4><ul class="liste">${dc}</ul>
+      <h4>Tekrar</h4><p style="margin:0">${esc(h.tekrar)}</p>
+      <h4>Mini proje · ${esc(m.id)}</h4>
+      <ul class="liste"><li><label><input type="checkbox" data-wk="${mk}" ${mv && mv[0] ? 'checked' : ''}><span><strong>${esc(m.baslik)}</strong> — ${esc(m.ozet)}</span></label></li></ul>
+      <div class="komut"><code>python3 kontrol.py ${no}</code><button type="button" data-kopya="python3 kontrol.py ${no}">Kopyala</button></div>
+      ${yan ? `<h4>Yan görevler</h4><ul class="liste">${yan}</ul>` : ''}
+      ${h.bitis.length ? `<div class="bitis">Bu hafta bitecek: <strong>${h.bitis.map(esc).join(', ')}</strong></div>` : ''}
+      ${h.not ? `<p class="muted" style="margin:0;font-size:14px">${esc(h.not)}</p>` : ''}`;
+  } else {
+    const m = PLAN.mini.find(x => x.id === 'M12'), mk = 'w12:mini', mv = S.wk[mk];
+    govde = `<div><span class="mod">Mart</span></div>
+      <p style="margin:0">DataCamp bitti; kazandığın her şeyi tek bir projede birleştir. Tekrar Kampı'na her gün 10 dakika devam et: kartlar seyrekleşerek kalıcı olur.</p>
+      <ul class="liste"><li><label><input type="checkbox" data-wk="${mk}" ${mv && mv[0] ? 'checked' : ''}><span><strong>${esc(m.baslik)}</strong> — ${esc(m.ozet)}</span></label></li></ul>
+      <div class="komut"><code>python3 kontrol.py 12</code><button type="button" data-kopya="python3 kontrol.py 12">Kopyala</button></div>`;
+  }
+  $('hafta').innerHTML = ust + govde;
+  $('hOnce').onclick = () => { gosterilenHafta = Math.max(0, no - 1); haftaCiz(); };
+  $('hSonra').onclick = () => { gosterilenHafta = Math.min(12, no + 1); haftaCiz(); };
+  document.querySelectorAll('[data-dc]').forEach(c => c.onchange = () => bolumIsaretle(c.dataset.dc, c.checked));
+  document.querySelectorAll('[data-wk]').forEach(c => c.onchange = () => { S.wk[c.dataset.wk] = [c.checked ? 1 : 0, Date.now()]; kaydet(); });
+  document.querySelectorAll('[data-kopya]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.kopya); b.textContent = 'Kopyalandı'; } catch (e) { b.textContent = 'Seçip kopyala'; } });
+}
+
+/* ---------- kendi kartların ---------- */
+function benimCiz() {
+  const sec = $('ekleBolum');
+  if (!sec.options.length) {
+    sec.innerHTML = '<option value="benim">Kendi destem (hep açık)</option>' + PLAN.kurslar.map(k => `<optgroup label="${esc(k.ad)}">` + k.bolumler.map(b => `<option value="${b[0]}">${esc(b[1])}</option>`).join('') + '</optgroup>').join('');
+  }
+  const list = S.my.filter(k => !k.del).sort((a, b) => b.ts - a.ts);
+  $('benim').innerHTML = list.length ? list.map(k => `<li><div><div>${md(k.q)}</div><small>${esc(k.c === 'benim' ? 'Kendi destem' : BOLUM[k.c] ? BOLUM[k.c].ad : k.c)}</small></div><button type="button" data-sil="${esc(k.id)}">Sil</button></li>`).join('')
+    : '<li class="muted" style="display:block">Henüz kendi kartın yok. DataCamp\'te takıldığın bir egzersizi buraya yaz.</li>';
+  document.querySelectorAll('[data-sil]').forEach(b => b.onclick = () => { const k = S.my.find(x => x.id === b.dataset.sil); if (k) { k.del = true; k.ts = Date.now(); kaydet(); benimCiz(); sayilariCiz(); kutuCiz(); } });
+}
+$('ekleForm').onsubmit = ev => {
+  ev.preventDefault();
+  const q = $('ekleSoru').value.trim(), a = $('ekleCevap').value.trim();
+  if (!q || !a) return;
+  S.my.push({id: 'my-' + Date.now().toString(36), c: $('ekleBolum').value, q, a, ts: Date.now()});
+  $('ekleSoru').value = ''; $('ekleCevap').value = '';
+  kaydet(); benimCiz(); sayilariCiz(); kutuCiz(); haritaCiz();
+};
+
+/* ---------- ayarlar ve yedek ---------- */
+function ayarCiz() { $('ayYeni').value = S.set.yeni; $('ayOturum').value = S.set.oturum; }
+$('ayYeni').onchange = () => { S.set = Object.assign({}, S.set, {yeni: Math.max(0, Math.min(60, +$('ayYeni').value || 0)), t: Date.now()}); kaydet(); sayilariCiz(); };
+$('ayOturum').onchange = () => { S.set = Object.assign({}, S.set, {oturum: Math.max(5, Math.min(150, +$('ayOturum').value || 40)), t: Date.now()}); kaydet(); };
+const mesaj = t => { $('ayarMesaj').textContent = t; };
+let indirmeNesnesi = null;
+$('disaAl').onclick = async () => {
+  const metin = JSON.stringify(S);
+  $('yedekMetin').value = metin;
+  $('kopyala').hidden = false; $('indir').hidden = false;
+  mesaj('Yedek hazır: kopyala ya da indir.');
+  if (window.claude && typeof window.claude.use === 'function') { try { indirmeNesnesi = await window.claude.use('downloads'); } catch (e) { indirmeNesnesi = null; } }
+};
+$('kopyala').onclick = async () => { try { await navigator.clipboard.writeText($('yedekMetin').value); mesaj('Kopyalandı.'); } catch (e) { $('yedekMetin').select(); mesaj('Metni seçtim; Cmd+C ile kopyala.'); } };
+$('indir').onclick = async () => {
+  const ad = 'tekrar-kampi-yedek-' + noTarih(bugun()) + '.json', veri = $('yedekMetin').value;
+  if (indirmeNesnesi) { try { await indirmeNesnesi.save({filename: ad, data: veri}); mesaj('İndirildi.'); return; } catch (e) { mesaj('İndirme olmadı; Kopyala ile al.'); return; } }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([veri], {type: 'application/json'})); a.download = ad; document.body.appendChild(a); a.click(); a.remove(); mesaj('İndirildi (açılmadıysa Kopyala ile al).'); } catch (e) { mesaj('İndirme olmadı; Kopyala ile al.'); }
+};
+function iceAktar(metin) {
+  try {
+    const d = JSON.parse(metin);
+    if (!d || typeof d.cards !== 'object') throw new Error('biçim');
+    S = birlestir(S, Object.assign(bosDurum(), d)); kaydet(); O = null; hepsiniCiz();
+    mesaj('İçe aktarıldı ve birleştirildi: ' + Object.keys(d.cards).length + ' kart geçmişi.');
+  } catch (e) { mesaj('Bu metin bir Tekrar Kampı yedeği değil.'); }
+}
+$('iceAl').onclick = () => iceAktar($('yedekMetin').value);
+$('dosyaYukle').onchange = async ev => { const f = ev.target.files[0]; if (f) iceAktar(await f.text()); ev.target.value = ''; };
+$('sifirla').onclick = () => { $('sifirOnay').style.display = 'grid'; };
+$('sifirHayir').onclick = () => { $('sifirOnay').style.display = 'none'; };
+$('sifirEvet').onclick = () => { S = bosDurum(); S.up = Date.now(); kaydet(); O = null; $('sifirOnay').style.display = 'none'; hepsiniCiz(); mesaj('Sıfırlandı.'); };
+
+/* ---------- klavye ---------- */
+document.addEventListener('keydown', ev => {
+  if (!O || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const t = ev.target.tagName;
+  if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
+  const k = O.kuyruk[O.i]; if (!k) return;
+  if ((ev.key === ' ' || ev.key === 'Enter') && k.t === 'k' && !O.cevap) { ev.preventDefault(); O.cevap = {}; kartCiz(); return; }
+  const n = parseInt(ev.key, 10);
+  if (n >= 1 && n <= 4) {
+    if (O.cevap) { ev.preventDefault(); puanla(k, n - 1); }
+    else if (k.t === 's' && O.siklar && n <= O.siklar.length) { ev.preventDefault(); const s = O.siklar[n - 1]; O.cevap = {secim: s, ok: s === k.a}; kartCiz(); }
+  }
+});
+
+function arkaPlaniCiz() { sayilariCiz(); haftaCiz(); kutuCiz(); haritaCiz(); isiCiz(); benimCiz(); ayarCiz(); }
+function hepsiniCiz() { kartCiz(); arkaPlaniCiz(); }
+$('altNot').textContent = `${KARTLAR.length} kart, DataCamp'teki bölümlere göre hazırlandı. Başlangıçtaki "bitti" işaretleri ${PLAN.durum_tarihi} itibarıyla ilerlemenden geliyor; değiştirmek için haritaya dokun.`;
+hepsiniCiz();
+bulutBaslat();
+}
+</script>
+</body>
+</html>
