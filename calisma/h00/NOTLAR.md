@@ -1,0 +1,1 @@
+- git switch -c <dal-adı> -c bir dal oluşturur ve o dala geçer
